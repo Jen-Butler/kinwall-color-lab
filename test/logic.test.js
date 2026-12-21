@@ -1,0 +1,62 @@
+const test = require('node:test')
+const assert = require('node:assert')
+const C = require('../color.js')
+const Board = require('../board.js')
+const mix = o => C.mix(C.PAINTS.map(p => o[p.id] || 0))
+const mass = b => { const t = new Array(Board.N).fill(0); b.cells.forEach((v, i) => { t[i % Board.N] += v }); return t }
+
+test('paints mix like paint', () => {
+  const [gr, gg, gb] = mix({ yellow: 1, blue: 1 }); assert.ok(gg > gr && gg > gb, 'yellow and blue make green')
+  const [or, og, ob] = mix({ yellow: 1, red: 1 }); assert.ok(or > og && og > ob, 'yellow and red make orange')
+  const [pr, pg, pb] = mix({ red: 1, blue: 1 }); assert.ok(pr > pg && pb > pg, 'red and blue make purple')
+  assert.ok(C.lab(mix({ red: 1, white: 1 }))[0] > C.lab(mix({ red: 1 }))[0])
+  assert.ok(C.lab(mix({ red: 1, black: 1 }))[0] < C.lab(mix({ red: 1 }))[0])
+  assert.deepEqual(mix({ red: 1, blue: 2 }), mix({ red: 2, blue: 4 }))
+})
+test('the right recipe always scores 100, and every level can be made from its own shelf', () => {
+  C.LEVELS.concat(C.DAILY).forEach((l, n) => {
+    const rand = C.seeded('t' + n), recent = []
+    for (let i = 0; i < 60; i++) {
+      const t = C.makeTarget(l, rand, recent.slice(-2)); recent.push(t.rgb)
+      const kinds = t.amounts.filter(Boolean).length, drops = t.amounts.reduce((a, b) => a + b)
+      assert.ok(kinds >= l.kinds[0] && kinds <= l.kinds[1] && drops >= l.drops[0] && drops <= l.drops[1])
+      t.amounts.forEach((a, p) => assert.ok(!a || l.paints.includes(p)))
+      assert.equal(C.score(C.mix(t.amounts), t.rgb), 100)
+      C.PAINTS.forEach((p, k) => assert.ok(C.score(C.mix(C.only(k)), t.rgb) < 85, 'one plain paint is never enough'))
+    }
+  })
+})
+test("today's color is the same for everyone and changes each day", () => {
+  assert.deepEqual(C.daily('2026-12-20'), C.daily('2026-12-20'))
+  assert.notDeepEqual(C.daily('2026-12-20').rgb, C.daily('2026-12-21').rgb)
+  assert.equal(C.dayKey(new Date(2026, 0, 5)), '2026-01-05')
+})
+test('the hint points the right way', () => {
+  assert.match(C.difference(mix({ blue: 1 }), mix({ blue: 1, white: 3 })), /lighter/)
+  assert.equal(C.difference([9, 9, 9], [9, 9, 9]), '')
+})
+test('levels go up after three good ones and down after three far off', () => {
+  let s = { level: 1 }
+  s = C.levelAfter(s, 90); s = C.levelAfter(s, 90); assert.equal(s.level, 1); s = C.levelAfter(s, 90); assert.equal(s.level, 2)
+  for (let i = 0; i < 3; i++) s = C.levelAfter(s, 20)
+  assert.equal(s.level, 1)
+  for (let i = 0; i < 3; i++) s = C.levelAfter(s, 20)
+  assert.equal(s.level, 1)
+})
+test('stirring never makes or loses paint, and mixes it', () => {
+  const b = new Board()
+  b.drop(0, 0); b.drop(2, 1); b.drop(2, 2)
+  const before = mass(b), e = b.evenness()
+  assert.ok(Math.abs(before[0] * 2 - before[2]) < 1, 'every drop is the same size')
+  let x = 120, y = 80
+  for (let i = 0; i < 400; i++) { const a = i / 6, r = 10 + 25 * (i % 40) / 40, nx = 120 + Math.cos(a) * r, ny = 80 + Math.sin(a) * r; b.stir(x, y, nx, ny); x = nx; y = ny }
+  b.stir(x, y, -30, 200) // off the edge
+  mass(b).forEach((v, i) => assert.ok(Math.abs(v - before[i]) < before[2] * 0.002, `paint ${i}: ${before[i]} became ${v}`))
+  assert.ok(e < 0.25 && b.evenness() > 0.85, `${e} to ${b.evenness()}`)
+  b.settle(1); assert.ok(b.evenness() > 0.999)
+})
+test('undo and toss half', () => {
+  const b = new Board(); b.drop(0, 0); const s = b.snapshot(); b.drop(1, 1); b.restore(s)
+  assert.deepEqual([...b.amounts], C.only(0))
+  b.drop(1, 1); b.half(); assert.equal(b.total(), 1); assert.ok(b.evenness() > 0.999)
+})

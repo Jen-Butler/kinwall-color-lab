@@ -1,0 +1,32 @@
+# Color Lab
+
+A Kinwall activity about mixing paint, ages 5 and up. Everything is saved for each person.
+
+- **Match It:** a color is shown; drop paints on the board, stir them together and see how close you got. Twelve levels, from two paints to matching from memory. After a try it says what's off ("The target is lighter and more yellow") and can show the recipe.
+- **Today's Color:** one color a day, the same for everyone, with the family's best scores side by side.
+- **Free Mix:** mix anything, name it and save it.
+- **Swatch Book:** up to 80 colors with their recipes, each ready to mix again.
+
+Match It moves up a level after three matches of 85% or better in a row and eases off after three under 70%;
+the player can also pick a level. There's no sound, so music in Kinwall keeps playing.
+
+- `color.js`: the paints, how they mix (Kubelka-Munk, so yellow and blue make green), the score, names and levels.
+- `board.js`: the wet paint. Stirring moves paint but never makes or loses any.
+- `app.js`: the screens. `kinwall.js`: Kinwall's SDK, unchanged.
+- Tests: `node --test test/logic.test.js`.
+- Preview: `python3 -m http.server 8000`, then open http://localhost:8000/dev/.
+- Package: `scripts/package.sh` builds `kinwall-plugin.zip`.
+
+## Installing and updating
+
+In Kinwall (self-hosted), go to **Activities → Get more activities → From anywhere** and add this
+repository's link, or upload `kinwall-plugin.zip`. Saved colors and progress are kept across updates.
+
+## Releasing a new version
+
+1. Change `version` in `kinwall-plugin.json` (the `id` never changes).
+2. Commit, then tag and push: `git tag v1.0.0 && git push origin main v1.0.0`.
+
+The Release workflow runs the tests, builds the package and publishes the release.
+
+Built from [kinwall-plugin-hello-world](https://github.com/JohnDuprey/kinwall-plugin-hello-world).

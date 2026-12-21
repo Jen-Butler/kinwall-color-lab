@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Color Lab</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <!-- Home: pick what to do. -->
+    <section id="home" class="screen home">
+      <h1><span aria-hidden="true">🎨</span> Color Lab</h1>
+      <p class="dim" id="hello">Mix paints and see what you can make.</p>
+      <div class="cards">
+        <button class="card" data-go="match"><span class="card-emoji" aria-hidden="true">🎯</span><span class="card-title">Match It</span><span class="card-sub" id="subMatch">Mix the color you see</span></button>
+        <button class="card" data-go="daily"><span class="card-emoji" aria-hidden="true">📅</span><span class="card-title">Today's Color</span><span class="card-sub" id="subDaily">One color for the whole family</span></button>
+        <button class="card" data-go="free"><span class="card-emoji" aria-hidden="true">🧪</span><span class="card-title">Free Mix</span><span class="card-sub">Invent colors and name them</span></button>
+        <button class="card" data-go="book"><span class="card-emoji" aria-hidden="true">📔</span><span class="card-title">Swatch Book</span><span class="card-sub" id="subBook">Your colors and how to make them</span></button>
+      </div>
+    </section>
+
+    <!-- The mixing board, for matching, today's color and free mixing. -->
+    <section id="mix" class="screen mode" hidden>
+      <header class="bar">
+        <button class="plain" id="mixBack"><span aria-hidden="true">←</span> Back</button>
+        <h2 id="mixTitle"></h2>
+        <span class="level" id="level"></span>
+      </header>
+      <p class="say" id="say" aria-live="polite"></p>
+      <div class="lab">
+        <div class="target" id="target">
+          <div class="swatch" id="targetSwatch" role="img"></div>
+          <div class="target-text">
+            <span class="dim">Make this color</span>
+            <strong id="targetName"></strong>
+            <span class="dim" id="targetBest"></span>
+            <button class="plain" id="peek" hidden>👀 Peek</button>
+          </div>
+        </div>
+        <div class="board-room" id="boardRoom">
+          <div class="board" id="board" aria-label="Mixing board. Drag to stir, or use Stir for me.">
+            <canvas id="paint" width="240" height="160"></canvas>
+            <p class="board-tip" id="boardTip">Tap a paint to drop some here</p>
+            <svg class="stick" id="stick" viewBox="0 0 60 200" aria-hidden="true">
+              <path d="M18 24 C18 4 42 4 42 24 L38 184 C38 198 22 198 22 184 Z" fill="#D9A766" stroke="#A87838" stroke-width="2"/>
+              <path d="M27 60 L28 178 M33 80 L32 150" stroke="#BD8A4A" stroke-width="1.6" fill="none"/>
+              <path id="stickTip" d="M18 24 C18 4 42 4 42 24 L41 58 C36 52 32 66 28 58 C25 52 22 62 19 56 Z" fill="none"/>
+            </svg>
+          </div>
+        </div>
+        <div class="shelf">
+          <div class="paints" id="paints" role="group" aria-label="Paints"></div>
+          <div class="meter" id="meter" role="progressbar" aria-label="How well it's stirred" aria-valuemin="0" aria-valuemax="100"><i></i><span id="meterText"></span></div>
+          <div class="tools">
+            <button class="plain" id="undo">↩ Undo</button>
+            <button class="plain" id="auto">🌀 Stir for me</button>
+            <button class="plain" id="half">Toss half</button>
+            <button class="plain" id="clear">Start over</button>
+          </div>
+          <button class="go" id="done">Done!</button>
+        </div>
+      </div>
+
+      <!-- How it went. -->
+      <div class="result" id="result" hidden>
+        <div class="sheet" role="group" aria-labelledby="resTitle">
+          <h2 id="resTitle" tabindex="-1"></h2>
+          <div class="pair" id="resPair"><div id="resTarget"><span>Target</span></div><div id="resMine"><span>Yours</span></div></div>
+          <p class="stars" id="resStars"></p>
+          <p class="prompt" id="resSay"></p>
+          <div class="recipe" id="resRecipe" hidden></div>
+          <ol class="family" id="resFamily" hidden></ol>
+          <label class="name-it" id="nameIt" hidden>Name your color <input id="swatchName" type="text" maxlength="24" autocomplete="off"></label>
+          <div class="tools">
+            <button class="plain" id="resKeep">Keep mixing</button>
+            <button class="plain" id="resShow">See the recipe</button>
+            <button class="go" id="resNext"></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Swatch Book. -->
+    <section id="book" class="screen mode" hidden>
+      <header class="bar">
+        <button class="plain" data-home><span aria-hidden="true">←</span> Back</button>
+        <h2>Swatch Book</h2>
+        <span class="bar-end"></span>
+      </header>
+      <p class="say" id="bookNote"></p>
+      <div class="picked" id="picked" hidden>
+        <div class="swatch" id="pickedSwatch"></div>
+        <div class="picked-text"><strong id="pickedName"></strong><div class="recipe" id="pickedRecipe"></div></div>
+        <div class="tools"><button class="go" id="pickedMix">Mix it again</button><button class="plain danger" id="pickedDelete">Delete</button></div>
+      </div>
+      <ul class="swatches" id="swatches"></ul>
+    </section>
+  </main>
+  <!-- Classic scripts, not type="module" (plugins can't use modules). kinwall.js first. -->
+  <script src="kinwall.js"></script>
+  <script src="color.js"></script>
+  <script src="board.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

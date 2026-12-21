@@ -1,0 +1,410 @@
+// app.js: the screens. The colors are in color.js, the wet paint in board.js.
+;(function () {
+  'use strict'
+  var C = window.Color, Board = window.Board
+  var $ = function (id) { return document.getElementById(id) }
+  var MAX_DROPS = 16, MAX_SWATCHES = 80, UNDOS = 8, READY = 0.9 // stirred this well, it finishes blending by itself
+  var ctx = null, connected = false, screen = 'home', still = false
+  var progress = { level: 1, up: 0, down: 0 }, today = { day: '', best: 0 }, swatches = []
+  var ALL = C.DAILY.paints
+
+  // ---------- Small helpers ----------
+  function save(key, value, opts) {
+    if (!connected) return
+    try { Kinwall.save(key, value, opts).catch(function () { /* offline: saved next time it changes */ }) } catch (e) { /* keep playing */ }
+  }
+  function off(btn, yes) { btn.setAttribute('aria-disabled', yes ? 'true' : 'false') }
+  function tap(btn, fn) { btn.addEventListener('click', function () { if (btn.getAttribute('aria-disabled') !== 'true') fn() }) }
+  /** A button that asks once more before doing something that can't be undone. */
+  function twoTaps(btn, ask, fn) {
+    var normal = btn.textContent, timer = null
+    tap(btn, function () {
+      if (timer) { clearTimeout(timer); timer = null; btn.textContent = normal; fn(); return }
+      btn.textContent = ask
+      timer = setTimeout(function () { timer = null; btn.textContent = normal }, 3500)
+    })
+  }
+  function show(name) {
+    screen = name
+    var all = document.querySelectorAll('.screen')
+    for (var i = 0; i < all.length; i++) all[i].hidden = all[i].id !== name
+    if (name === 'home') paintHome()
+    if (name === 'book') { picked = -1; paintBook() }
+    if (name === 'mix') fit()
+  }
+  /** Whole numbers of drops in the smallest amounts that make the same color. */
+  function wholeDrops(amounts) {
+    var a = Array.prototype.slice.call(amounts), n = 0
+    while (n++ < 12 && a.some(function (v) { return Math.abs(v - Math.round(v)) > 1e-6 })) a = a.map(function (v) { return v * 2 })
+    a = a.map(Math.round)
+    var g = a.reduce(function f(x, y) { return y ? f(y, x % y) : x })
+    return g > 1 ? a.map(function (v) { return v / g }) : a
+  }
+  function paintRecipe(box, amounts) {
+    box.textContent = ''
+    wholeDrops(amounts).forEach(function (n, i) {
+      if (!n) return
+      var s = document.createElement('span'), dot = document.createElement('i')
+      dot.style.setProperty('--c', C.css(C.mix(C.only(i))))
+      s.appendChild(dot); s.appendChild(document.createTextNode(n + ' ' + C.PAINTS[i].name.toLowerCase()))
+      box.appendChild(s)
+    })
+  }
+
+  // ---------- Home ----------
+  function paintHome() {
+    if (ctx && ctx.member) $('hello').textContent = 'Hi ' + ctx.member.name + '! What shall we mix?'
+    $('subMatch').textContent = 'Level ' + progress.level + ': ' + C.LEVELS[progress.level - 1].about.toLowerCase()
+    $('subDaily').textContent = today.day === C.dayKey(new Date()) && today.best ? 'Your best today: ' + today.best + '%' : 'One color for the whole family'
+    $('subBook').textContent = swatches.length ? swatches.length + (swatches.length === 1 ? ' color' : ' colors') + ' so far' : 'Your colors and how to make them'
+  }
+
+  // ---------- A round ----------
+  // kind: 'match', 'daily', 'free' or 'again' (a color from the book).
+  var round = null, recent = []
+  var board = new Board(), undo = [], mixed = false, busy = false
+  var canvas = $('paint'), pen = canvas.getContext('2d'), img = pen.createImageData(Board.W, Board.H)
+
+  function start(kind, swatch) {
+    var level = C.LEVELS[progress.level - 1], day = C.dayKey(new Date())
+    round = { kind: kind, best: 0, target: null, paints: ALL, memory: false, scored: false, day: day }
+    if (kind === 'match') { round.target = C.makeTarget(level, Math.random, recent); round.paints = level.paints; round.memory = !!level.memory; recent = [round.target.rgb].concat(recent).slice(0, 2) }
+    if (kind === 'daily') { round.target = C.daily(day); if (today.day !== day) today = { day: day, best: 0 }; round.best = today.best }
+    if (kind === 'again') round.target = { amounts: swatch.a, rgb: C.mix(swatch.a), name: swatch.n }
+    $('mixTitle').textContent = { match: 'Match It', daily: "Today's Color", free: 'Free Mix', again: 'Mix it again' }[kind]
+    $('say').textContent = { match: level.about, daily: 'Everyone gets this same color today. Try as often as you like.', free: 'Mix anything you like, then save it.', again: 'Can you make it without looking at the recipe?' }[kind]
+    paintLevel()
+    $('target').hidden = !round.target
+    $('result').hidden = true
+    sheet(false)
+    if (round.target) {
+      $('targetName').textContent = round.target.name || C.nameOf(round.target.rgb)
+      $('targetSwatch').style.background = C.css(round.target.rgb)
+      $('targetSwatch').setAttribute('aria-label', $('targetName').textContent)
+      paintBest()
+    }
+    cover(false)
+    if (round.memory) { $('say').textContent = 'Take a good look. It hides in a moment!'; coverIn(6000) }
+    paintShelf()
+    board.clear(); undo = []; mixed = false; busy = false
+    show('mix')
+    changed()
+    parkStick()
+  }
+  var coverTimer = null
+  function cover(yes) {
+    clearTimeout(coverTimer)
+    $('targetSwatch').classList.toggle('covered', yes)
+    $('targetSwatch').textContent = yes ? '🙈' : ''
+    $('peek').hidden = !yes
+  }
+  function coverIn(ms) { coverTimer = setTimeout(function () { cover(true); $('say').textContent = 'Now mix it from memory.' }, ms) }
+  tap($('peek'), function () { cover(false); coverIn(2000) })
+  function paintBest() { $('targetBest').textContent = round.best ? 'Your best: ' + round.best + '%' : '' }
+
+  function paintLevel() {
+    var box = $('level')
+    box.textContent = ''
+    if (round.kind !== 'match') return
+    var down = document.createElement('button'), label = document.createElement('b'), up = document.createElement('button')
+    down.textContent = '◀'; down.setAttribute('aria-label', 'Easier level')
+    up.textContent = '▶'; up.setAttribute('aria-label', 'Harder level')
+    label.textContent = 'Level ' + progress.level
+    down.disabled = progress.level <= 1; up.disabled = progress.level >= C.LEVELS.length
+    var go = function (by) { round.scored = true; progress = { level: progress.level + by, up: 0, down: 0 }; save('progress', progress); start('match') }
+    down.onclick = function () { go(-1) }; up.onclick = function () { go(1) }
+    box.appendChild(down); box.appendChild(label); box.appendChild(up)
+  }
+
+  function paintShelf() {
+    var box = $('paints')
+    box.textContent = ''
+    round.paints.forEach(function (p) {
+      var b = document.createElement('button'), dot = document.createElement('i'), n = document.createElement('b')
+      b.className = 'paint'; b.setAttribute('data-paint', p)
+      dot.style.setProperty('--c', C.css(C.mix(C.only(p))))
+      b.appendChild(dot); b.appendChild(document.createTextNode(C.PAINTS[p].name)); b.appendChild(n)
+      tap(b, function () { add(p) })
+      box.appendChild(b)
+    })
+  }
+  /** The drops or the stirring changed: bring the buttons and the meter up to date. */
+  function changed() {
+    var total = board.total(), list = $('paints').children
+    for (var i = 0; i < list.length; i++) {
+      var n = board.amounts[Number(list[i].getAttribute('data-paint'))], tag = list[i].querySelector('b')
+      tag.hidden = !n; tag.textContent = '×' + Math.round(n * 100) / 100
+      off(list[i], busy || total + 1 > MAX_DROPS)
+    }
+    $('boardTip').hidden = total > 0
+    off($('undo'), busy || !undo.length); off($('clear'), busy || !total); off($('auto'), busy || !total || mixed)
+    off($('half'), busy || !mixed || total < 0.5); off($('done'), busy || !mixed)
+    paintMeter()
+  }
+  function paintMeter(e) {
+    var total = board.total(), v = mixed ? 1 : total ? Math.min(0.99, (e === undefined ? board.evenness() : e) / READY) : 0
+    $('meter').firstChild.style.width = v * 100 + '%'
+    $('meter').className = 'meter' + (mixed ? ' full' : '')
+    $('meter').setAttribute('aria-valuenow', Math.round(v * 100))
+    $('meterText').textContent = !total ? 'Add some paint' : mixed ? 'All mixed!' : 'Drag to stir it together'
+  }
+  function remember() { undo.push(board.snapshot()); undo[undo.length - 1].mixed = mixed; if (undo.length > UNDOS) undo.shift() }
+  function add(p) {
+    remember()
+    board.drop(p, Math.round(board.total()))
+    mixed = board.evenness() > 0.999
+    if (board.total() + 1 > MAX_DROPS) $('say').textContent = 'The board is full. Stir it, then toss half to make room.'
+    changed()
+  }
+  tap($('undo'), function () { var s = undo.pop(); board.restore(s); mixed = s.mixed; changed() })
+  tap($('half'), function () { remember(); board.half(); changed() })
+  tap($('clear'), function () { remember(); board.clear(); mixed = false; changed() })
+
+  // ---------- Stirring ----------
+  var last = null, finger = null, frames = 0
+  function place(e) {
+    var r = canvas.getBoundingClientRect()
+    return [(e.clientX - r.left) / r.width * Board.W, (e.clientY - r.top) / r.height * Board.H]
+  }
+  function stickAt(x, y, lean) {
+    var st = $('stick'), b = $('board'), w = b.clientWidth, sw = w * 0.13
+    st.style.transform = 'translate(' + (x / Board.W * w - sw / 2) + 'px,' + (y / Board.H * b.clientHeight - sw * 0.35) + 'px) rotate(' + lean + 'deg)'
+  }
+  function parkStick() { stickAt(Board.W * 0.87, Board.H * 0.42, -14); }
+  function stirTo(x, y) {
+    if (last) { board.stir(last[0], last[1], x, y) }
+    last = [x, y]
+    stickAt(x, y, -24)
+    var i = (Math.max(0, Math.min(Board.H - 1, Math.round(y))) * Board.W + Math.max(0, Math.min(Board.W - 1, Math.round(x)))) * Board.N, m = 0
+    for (var p = 0; p < Board.N; p++) m += board.cells[i + p]
+    if (m > 0.05) $('stickTip').setAttribute('fill', C.css(C.mixInto([0, 0, 0], board.cells, i)))
+  }
+  $('board').addEventListener('pointerdown', function (e) {
+    if (busy || finger !== null || e.button > 0) return
+    finger = e.pointerId; last = null
+    try { $('board').setPointerCapture(finger) } catch (err) { /* fine without */ }
+    var at = place(e); stirTo(at[0], at[1])
+    e.preventDefault()
+  })
+  $('board').addEventListener('pointermove', function (e) {
+    if (e.pointerId !== finger || busy) return
+    var all = e.getCoalescedEvents ? e.getCoalescedEvents() : []
+    if (!all.length) all = [e]
+    for (var i = 0; i < all.length; i++) { var at = place(all[i]); stirTo(at[0], at[1]) }
+  })
+  function lift(e) {
+    if (e.pointerId !== finger) return
+    finger = null; last = null
+    if (!busy) { checkMixed(); parkStick() }
+  }
+  $('board').addEventListener('pointerup', lift)
+  $('board').addEventListener('pointercancel', lift)
+
+  function checkMixed() {
+    if (mixed || busy || !board.total()) return
+    var e = board.evenness()
+    paintMeter(e)
+    if (e >= READY) blend(12)
+  }
+  /** The last streaks melt away over a few frames. */
+  function blend(n) {
+    busy = true
+    var mine = round
+    ;(function next() {
+      if (round !== mine) return
+      board.settle(n > 1 ? 0.3 : 1)
+      if (--n > 0) return requestAnimationFrame(next)
+      busy = false; mixed = true; changed()
+    })()
+  }
+  tap($('auto'), function () {
+    remember()
+    if (still) { board.gather(); mixed = true; changed(); return }
+    busy = true; last = null; changed()
+    var n = 0, turns = 96, mine = round, reach = Math.min(66, 14 + 15 * Math.sqrt(board.total()))
+    ;(function next() {
+      if (round !== mine) return
+      var t = n / turns, a = t * Math.PI * 2 * 4, r = reach * (1 - 0.75 * t)
+      stirTo(Board.W / 2 + Math.cos(a) * r * 1.2, Board.H / 2 + Math.sin(a) * r)
+      if (t > 0.4) board.settle(0.06)
+      if (n % 8 === 0) paintMeter()
+      if (++n < turns) return requestAnimationFrame(next)
+      last = null; parkStick(); blend(12)
+    })()
+  })
+  ;(function frame() {
+    if (screen === 'mix') {
+      var d = board.draw(img)
+      if (d) pen.putImageData(img, 0, 0, d[0], d[1], d[2] - d[0] + 1, d[3] - d[1] + 1)
+      if (finger !== null && ++frames % 10 === 0) checkMixed()
+    }
+    requestAnimationFrame(frame)
+  })()
+  function fit() {
+    var room = $('boardRoom'), w = Math.min(room.clientWidth, room.clientHeight * Board.W / Board.H)
+    if (!(w > 0)) return
+    $('board').style.width = Math.floor(w) + 'px'; $('board').style.height = Math.floor(w * Board.H / Board.W) + 'px'
+    parkStick()
+  }
+  window.addEventListener('resize', fit)
+  if (window.ResizeObserver) new ResizeObserver(fit).observe($('boardRoom'))
+
+  // ---------- How it went ----------
+  /** While the result is up, nothing behind it can be tapped or tabbed to. */
+  function sheet(up) { document.querySelector('.lab').inert = up; $('level').inert = up }
+  tap($('done'), function () {
+    var mine = C.mix(board.amounts), free = !round.target
+    clearTimeout(coverTimer)
+    $('resMine').style.background = C.css(mine)
+    $('resMine').className = free ? 'alone' : ''
+    $('resMine').firstChild.hidden = free
+    $('resTarget').hidden = free
+    $('resStars').hidden = free
+    $('nameIt').hidden = !free
+    $('resFamily').hidden = true
+    $('resRecipe').hidden = !free
+    $('resKeep').hidden = false
+    $('resShow').hidden = free || round.kind === 'daily'
+    $('resNext').textContent = free ? 'Save it' : round.kind === 'match' ? 'Next color ▶' : 'All done'
+    if (free) {
+      $('resTitle').textContent = 'You made a color!'
+      $('resSay').textContent = ''
+      $('swatchName').value = C.nameOf(mine)
+      paintRecipe($('resRecipe'), board.amounts)
+    } else {
+      var pct = C.score(mine, round.target.rgb), s = C.stars(pct), diff = C.difference(mine, round.target.rgb)
+      $('resTarget').style.background = C.css(round.target.rgb)
+      $('resTitle').textContent = pct + '% match'
+      $('resStars').textContent = '★★★'.slice(0, s) + '☆☆☆'.slice(s)
+      $('resStars').setAttribute('aria-label', s + ' of 3 stars')
+      $('resSay').textContent = (pct === 100 ? 'Perfect! You got it exactly.' : s === 3 ? 'Wow, so close!' : s === 2 ? 'Great match!' : s === 1 ? 'Getting there!' : 'Good start!') + (pct < 100 && diff ? ' The target is ' + diff + '.' : '')
+      if (pct > round.best) round.best = pct
+      paintBest()
+      if (round.kind === 'daily') family(pct)
+      if (pct >= 85 && round.kind === 'match') keep(C.nameOf(mine), board.amounts, true)
+    }
+    $('result').hidden = false
+    sheet(true)
+    $('result').scrollTop = 0
+    $('resTitle').focus()
+  })
+  tap($('resKeep'), function () { $('result').hidden = true; sheet(false); if (round.memory) cover(true) })
+  tap($('resShow'), function () {
+    paintRecipe($('resRecipe'), round.target.amounts)
+    $('resRecipe').hidden = false; $('resShow').hidden = true; $('resKeep').hidden = true
+    finish()
+  })
+  tap($('resNext'), function () {
+    if (!round.target) {
+      if (!keep($('swatchName').value.trim() || C.nameOf(C.mix(board.amounts)), board.amounts, false)) { $('resSay').textContent = 'Your swatch book is full. Delete a color there to make room.'; return }
+      start('free')
+      $('say').textContent = 'Saved in your swatch book. Mix another!'
+      return
+    }
+    if (round.kind === 'match') { var up = finish(); start('match'); if (up) $('say').textContent = up; return }
+    show(round.kind === 'again' ? 'book' : 'home')
+  })
+  /** Count this target once, toward moving up or down a level. Returns what to say if the level moved. */
+  function finish() {
+    if (round.kind !== 'match' || round.scored || !round.best) return round.moved || ''
+    round.scored = true
+    var was = progress.level
+    progress = C.levelAfter(progress, round.best)
+    save('progress', progress)
+    if (progress.level !== was) round.moved = (progress.level > was ? '🎉 Level ' + progress.level + '! ' : 'Level ' + progress.level + ': ') + C.LEVELS[progress.level - 1].about
+    return round.moved || ''
+  }
+  tap($('mixBack'), function () { var k = round.kind; clearTimeout(coverTimer); finish(); round = null; finger = null; show(k === 'again' ? 'book' : 'home') })
+
+  // Today's color: each person's best is kept where the whole family can see it.
+  function family(pct) {
+    if (today.day !== round.day) today = { day: round.day, best: 0 }
+    var better = pct > today.best, me = ctx && ctx.member, mine = round
+    if (better) { today.best = pct; save('daily', today) }
+    if (!connected) return
+    if (me && better) save('daily-' + me.id, { day: today.day, best: pct, name: me.name, avatar: me.avatar }, { shared: true })
+    Kinwall.load({ shared: true }).then(function (all) {
+      if (round !== mine) return
+      var list = [], box = $('resFamily')
+      for (var k in all || {}) {
+        var v = all[k]
+        if (k.indexOf('daily-') !== 0 || !v || v.day !== mine.day || (me && k === 'daily-' + me.id)) continue
+        if (typeof v.name === 'string' && v.best > 0) list.push({ name: v.name, avatar: String(v.avatar || ''), best: Math.min(100, Math.round(v.best)) })
+      }
+      if (me) list.push({ name: me.name, avatar: me.avatar || '', best: today.best, me: true })
+      list.sort(function (a, b) { return b.best - a.best })
+      box.textContent = ''
+      list.forEach(function (p) {
+        var li = document.createElement('li'), a = document.createElement('span'), b = document.createElement('span')
+        a.textContent = (p.avatar.length <= 8 ? p.avatar + ' ' : '') + p.name; b.textContent = p.best + '%'
+        if (p.me) li.className = 'me'
+        li.appendChild(a); li.appendChild(b); box.appendChild(li)
+      })
+      box.hidden = !list.length
+    }).catch(function () { /* offline: just this score */ })
+  }
+
+  // ---------- Swatch Book ----------
+  var picked = -1
+  /** Add a color. Matched colors are added quietly, once each. false: the book is full. */
+  function keep(name, amounts, quiet) {
+    var a = wholeDrops(amounts), same = JSON.stringify(a)
+    if (quiet && swatches.some(function (s) { return JSON.stringify(s.a) === same })) return true
+    if (swatches.length >= MAX_SWATCHES) return false
+    swatches.unshift({ n: name.slice(0, 24), a: a })
+    save('swatches', swatches)
+    return true
+  }
+  function paintBook() {
+    var box = $('swatches')
+    box.textContent = ''
+    $('bookNote').textContent = swatches.length ? 'Tap a color to see how you made it.' : 'Nothing here yet. Colors you match well or save in Free Mix are kept here.'
+    swatches.forEach(function (s, i) {
+      var li = document.createElement('li'), b = document.createElement('button'), c = document.createElement('i')
+      c.style.setProperty('--c', C.css(C.mix(s.a)))
+      b.setAttribute('aria-pressed', i === picked ? 'true' : 'false')
+      b.appendChild(c); b.appendChild(document.createTextNode(s.n))
+      b.onclick = function () { picked = picked === i ? -1 : i; var y = box.scrollTop; paintBook(); box.scrollTop = y }
+      li.appendChild(b); box.appendChild(li)
+    })
+    var p = swatches[picked]
+    $('picked').hidden = !p
+    if (!p) return
+    $('pickedName').textContent = p.n
+    $('pickedSwatch').style.background = C.css(C.mix(p.a))
+    paintRecipe($('pickedRecipe'), p.a)
+  }
+  tap($('pickedMix'), function () { start('again', swatches[picked]) })
+  twoTaps($('pickedDelete'), 'Tap again to delete', function () { swatches.splice(picked, 1); picked = -1; save('swatches', swatches); paintBook() })
+
+  // ---------- Start ----------
+  document.querySelectorAll('[data-go]').forEach(function (b) { b.onclick = function () { var to = b.getAttribute('data-go'); if (to === 'book') show('book'); else start(to) } })
+  document.querySelectorAll('[data-home]').forEach(function (b) { b.onclick = function () { show('home') } })
+
+  function cleanSwatches(list) {
+    if (!Array.isArray(list)) return []
+    return list.filter(function (s) {
+      return s && typeof s.n === 'string' && Array.isArray(s.a) && s.a.length === C.PAINTS.length && s.a.every(function (v) { return Number.isInteger(v) && v >= 0 }) && s.a.some(function (v) { return v > 0 })
+    }).slice(0, MAX_SWATCHES)
+  }
+  show('home')
+  Kinwall.ready().then(function (c) {
+    ctx = c
+    var size = { s: 0.9, m: 1, l: 1.15, xl: 1.3 }[c.textScale] || 1
+    document.documentElement.style.fontSize = Math.round(16 * size) + 'px'
+    still = !!c.reducedMotion
+    if (screen === 'home') paintHome()
+    return Kinwall.load()
+  }).then(function (saved) {
+    saved = saved || {}
+    var made = swatches // anything saved before the answer came is kept
+    connected = true
+    swatches = made.concat(cleanSwatches(saved.swatches)).slice(0, MAX_SWATCHES)
+    if (made.length) save('swatches', swatches)
+    var p = saved.progress
+    if (p && p.level >= 1 && p.level <= C.LEVELS.length) progress = { level: Math.floor(p.level), up: Number(p.up) || 0, down: Number(p.down) || 0 }
+    if (saved.daily && saved.daily.day === C.dayKey(new Date()) && saved.daily.best > today.best) today = { day: saved.daily.day, best: Math.min(100, saved.daily.best) }
+    if (screen === 'home') paintHome()
+    if (screen === 'book') paintBook()
+  }).catch(function () { /* no Kinwall: play without saving */ })
+})()

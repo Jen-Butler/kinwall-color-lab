@@ -1,0 +1,31 @@
+# Kinwall installs activities from a built package attached to a GitHub release, never from source.
+# Pushing a tag v<version> (matching kinwall-plugin.json) runs the tests, builds
+# kinwall-plugin.zip and publishes a release with it attached. Kinwall's Update then picks it up.
+name: Release
+on:
+  push:
+    tags: ['v*']
+permissions: {}
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # gh release create
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with: { persist-credentials: false }
+      - name: The tag matches the manifest version
+        run: |
+          v=$(jq -r .version kinwall-plugin.json)
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "kinwall-plugin.json says $v but the tag is $GITHUB_REF_NAME"; exit 1; }
+      - name: Tests
+        run: node --test test/logic.test.js
+      - name: Build kinwall-plugin.zip
+        run: scripts/package.sh
+      - name: Publish the release with the package
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Color Lab $GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" kinwall-plugin.zip --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

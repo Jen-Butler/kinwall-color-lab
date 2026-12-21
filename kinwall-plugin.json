@@ -1,0 +1,12 @@
+{
+  "id": "color-lab",
+  "name": "Color Lab",
+  "version": "1.0.0",
+  "description": "Drop paints on the board, stir them together and match the color you're shown. Twelve levels, one color a day for the whole family to try, free mixing, and a swatch book that keeps your colors and how you made them.",
+  "entry": "index.html",
+  "emoji": "🎨",
+  "color": "#8E5BC0",
+  "categories": ["Art", "Creativity", "Puzzles"],
+  "ages": { "min": 5 },
+  "author": "Jen Butler"
+}
