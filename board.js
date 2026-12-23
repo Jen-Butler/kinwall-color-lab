@@ -4,7 +4,8 @@
 ;(function (root) {
   'use strict'
   var C = typeof module !== 'undefined' && module.exports ? require('./color.js') : root.Color
-  var N = C.PAINTS.length, DROP = 19, KNIFE = 17
+  var N = C.PAINTS.length, DROP = 19, KNIFE = 20
+  var HOLD = 0.94, BLEND = 0.009, PILE = 1.05 // how firmly the blade grips the paint, how fast it blends, how high it piles
 
   /** w and h: how many squares. About 38,000 in all keeps stirring quick on a small computer. */
   function Board(w, h) {
@@ -13,7 +14,7 @@
     this.bump = new Uint8Array(W * H * 4) // slope across, slope down, thickness
     this.cells = new Float32Array(W * H * N)
     this.amounts = new Float64Array(N) // drops of each paint on the board
-    this.next = new Float32Array((KNIFE * 2 + 10) * (KNIFE * 2 + 10) * N)
+    this.next = new Float32Array((KNIFE * 2 + 6) * (KNIFE * 2 + 6) * N)
     this.dirty = null
     this.touch(0, 0, this.w, this.h)
   }
@@ -24,6 +25,8 @@
     this.dirty = d ? [Math.min(d[0], x0), Math.min(d[1], y0), Math.max(d[2], x1), Math.max(d[3], y1)] : [x0, y0, x1, y1]
   }
   B.total = function () { var t = 0; for (var i = 0; i < N; i++) t += this.amounts[i]; return t }
+  /** How many different paints are on the board. */
+  B.kinds = function () { var n = 0; for (var i = 0; i < N; i++) if (this.amounts[i] > 0) n++; return n }
   B.snapshot = function () { return { cells: this.cells.slice(), amounts: this.amounts.slice() } }
   B.restore = function (s) { this.cells.set(s.cells); this.amounts.set(s.amounts); this.touch(0, 0, this.w, this.h) }
   B.clear = function () { this.cells.fill(0); this.amounts.fill(0); this.touch(0, 0, this.w, this.h) }
@@ -88,57 +91,71 @@
 
   /** Drag the knife from one place to another. */
   B.stir = function (x0, y0, x1, y1) {
-    var far = Math.sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0)), n = Math.min(60, Math.ceil(far / 3))
+    var far = Math.sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0)), n = Math.min(60, Math.ceil(far / 4))
     for (var i = 0; i < n; i++) this.push(x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, (x1 - x0) / n, (y1 - y0) / n)
   }
+  /** One small step of the blade. The paint under it is dragged along in one piece, like something thick
+      and sticky: it bunches up ahead, stretches out behind, and slips off the sides a little at a time.
+      Paints stay streaks of their own color for a while, and only blend slowly where they're worked. */
   B.push = function (cx, cy, dx, dy) {
-    var bx = Math.floor(cx) - KNIFE - 4, by = Math.floor(cy) - KNIFE - 4, S = KNIFE * 2 + 10
-    var W = this.w, H = this.h, cells = this.cells, next = this.next, x, y, i, p, w, to, moved = false, len = Math.sqrt(dx * dx + dy * dy) || 1
-    var pool = new Float64Array(N), poolAll = 0
+    var W = this.w, H = this.h, cells = this.cells, next = this.next, S = KNIFE * 2 + 6, bx = Math.floor(cx) - KNIFE - 2, by = Math.floor(cy) - KNIFE - 2
+    var had = new Float64Array(N), has = new Float64Array(N), pool = new Float64Array(N), poolAll = 0, x, y, i, j, p, m, at, any = false
     next.fill(0)
-    // Carry: each square under the knife hands part of its paint on, the way the knife is going.
-    for (y = by; y < by + S; y++) {
-      if (y < 0 || y >= H) continue
-      for (x = bx; x < bx + S; x++) {
-        if (x < 0 || x >= W) continue
-        i = (y * W + x) * N
-        var t = ((x - cx) * (x - cx) + (y - cy) * (y - cy)) / (KNIFE * KNIFE)
-        w = t < 1 ? 1 - t : 0
-        var tx = Math.max(0, Math.min(W - 1.001, x + dx * 1.15)), ty = Math.max(0, Math.min(H - 1.001, y + dy * 1.15))
-        var ix = Math.floor(tx), iy = Math.floor(ty), fx = tx - ix, fy = ty - iy
-        to = ((iy - by) * S + ix - bx) * N
-        var here = ((y - by) * S + x - bx) * N, f = w * (0.74 + 0.08 * Math.cos(((x - cx) * dy - (y - cy) * dx) / len * 0.8)) // the blade leaves fine ridges
-        for (p = 0; p < N; p++) {
-          var v = cells[i + p]
-          if (!v) continue
-          moved = true
-          var go = v * f
-          next[here + p] += v - go
-          if (!go) continue
-          next[to + p] += go * (1 - fx) * (1 - fy); next[to + N + p] += go * fx * (1 - fy)
-          next[to + S * N + p] += go * (1 - fx) * fy; next[to + (S + 1) * N + p] += go * fx * fy
-        }
+    for (y = Math.max(0, by); y < Math.min(H, by + S); y++) for (x = Math.max(0, bx); x < Math.min(W, bx + S); x++) {
+      var rx = x - cx, ry = y - cy, t = (rx * rx + ry * ry) / (KNIFE * KNIFE)
+      if (t >= 1) continue
+      i = (y * W + x) * N; at = ((y - by) * S + x - bx) * N
+      var grip = HOLD * (1 - t) * (1 - t), fx = x - dx * grip, fy = y - dy * grip // where this square's paint comes from
+      // How much it's squeezed (ahead of the blade) or stretched (behind it).
+      var squeeze = 1 + 4 * HOLD * (1 - t) * (dx * rx + dy * ry) / (KNIFE * KNIFE)
+      for (p = 0; p < N; p++) had[p] += cells[i + p]
+      if (fx < 0 || fy < 0 || fx > W - 1 || fy > H - 1) continue
+      var ix = Math.min(W - 2, Math.floor(fx)), iy = Math.min(H - 2, Math.floor(fy)), down = W * N
+      j = (iy * W + ix) * N; fx -= ix; fy -= iy
+      for (p = 0; p < N; p++) {
+        m = ((cells[j + p] * (1 - fx) + cells[j + N + p] * fx) * (1 - fy) + (cells[j + down + p] * (1 - fx) + cells[j + down + N + p] * fx) * fy) * squeeze
+        if (!m) continue
+        any = true; next[at + p] = m; has[p] += m; pool[p] += m * (1 - t); poolAll += m * (1 - t)
       }
     }
-    if (!moved) return
-    // Blend: squares under the knife swap a share of what they hold.
-    var kx, ky
-    for (var pass = 0; pass < 2; pass++) {
-      for (ky = 0; ky < S; ky++) for (kx = 0; kx < S; kx++) {
-        x = kx + bx; y = ky + by
-        if (x < 0 || y < 0 || x >= W || y >= H) continue
-        var tt = ((x - cx) * (x - cx) + (y - cy) * (y - cy)) / (KNIFE * KNIFE), share = tt < 1 ? (1 - tt) * 0.13 : 0
-        var at = (ky * S + kx) * N, m = 0
-        if (!pass) {
-          if (share) for (p = 0; p < N; p++) { pool[p] += next[at + p] * share; poolAll += next[at + p] * share }
-        } else {
-          i = (y * W + x) * N
-          if (share && poolAll) for (p = 0; p < N; p++) m += next[at + p]
-          for (p = 0; p < N; p++) cells[i + p] = next[at + p] + (m ? share * (m * pool[p] / poolAll - next[at + p]) : 0)
-        }
-      }
+    if (!any) return
+    for (p = 0; p < N; p++) { if (had[p] && !has[p]) return; has[p] = has[p] ? had[p] / has[p] : 0 } // none gained or lost
+    // Blend: squares under the blade swap a small share of what they hold.
+    var gave = new Float64Array(N), took = 0
+    for (y = Math.max(0, by); y < Math.min(H, by + S); y++) for (x = Math.max(0, bx); x < Math.min(W, bx + S); x++) {
+      t = ((x - cx) * (x - cx) + (y - cy) * (y - cy)) / (KNIFE * KNIFE)
+      if (t >= 1) continue
+      i = (y * W + x) * N; at = ((y - by) * S + x - bx) * N; m = 0
+      for (p = 0; p < N; p++) m += cells[i + p] = next[at + p] * has[p]
+      var share = BLEND * (1 - t)
+      took += m * share
+      for (p = 0; p < N; p++) { gave[p] += cells[i + p] * share; cells[i + p] *= 1 - share }
+      next[at] = m * share // how much this square is owed back
     }
+    if (took) for (y = Math.max(0, by); y < Math.min(H, by + S); y++) for (x = Math.max(0, bx); x < Math.min(W, bx + S); x++) {
+      t = ((x - cx) * (x - cx) + (y - cy) * (y - cy)) / (KNIFE * KNIFE)
+      if (t >= 1) continue
+      i = (y * W + x) * N; m = next[((y - by) * S + x - bx) * N] / took
+      if (m) for (p = 0; p < N; p++) cells[i + p] += gave[p] * m
+    }
+    for (var pass = 0; pass < 4; pass++) this.slump(Math.max(0, bx), Math.max(0, by), Math.min(W - 2, bx + S), Math.min(H - 2, by + S))
     this.touch(bx, by, bx + S, by + S)
+  }
+  /** Paint piled too high slides down onto the squares beside it. */
+  B.slump = function (x0, y0, x1, y1) {
+    var c = this.cells, down = this.w * N, p
+    for (var y = y0; y <= y1; y++) for (var x = x0; x <= x1; x++) {
+      var i = (y * this.w + x) * N, a = 0, b = 0, d = 0
+      for (p = 0; p < N; p++) { a += c[i + p]; b += c[i + N + p]; d += c[i + down + p] }
+      slide(c, i, i + N, a, b); slide(c, i, i + down, a, d)
+    }
+  }
+  function slide(c, i, j, a, b) {
+    var over = Math.max(0, a - PILE) - Math.max(0, b - PILE)
+    if (!over) return
+    if (over < 0) { var k = i; i = j; j = k; a = b; over = -over }
+    var f = 0.24 * over / a
+    for (var p = 0; p < N; p++) { var go = c[i + p] * f; c[i + p] -= go; c[j + p] += go }
   }
   /** Let every square drift toward the finished mix (share 1: all the way). */
   B.settle = function (share) {

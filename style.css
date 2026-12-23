@@ -52,7 +52,7 @@ button[aria-disabled="true"], button:disabled { opacity: 0.45; cursor: default; 
 .level b { min-width: 4.6em; text-align: center; }
 .say { min-height: 1.4em; text-align: center; font-weight: 700; color: var(--kw-dim); flex: none; }
 .tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; flex: none; }
-.lab { flex: 1; min-height: 0; display: grid; gap: 12px; grid-template: "target" auto "board" minmax(0, 1fr) "shelf" auto / minmax(0, 1fr); }
+.lab { position: relative; flex: 1; min-height: 0; display: grid; gap: 12px; grid-template: "target" auto "board" minmax(0, 1fr) "shelf" auto / minmax(0, 1fr); }
 .target { grid-area: target; display: flex; gap: 14px; align-items: stretch; padding: 10px; border-radius: 24px; background: var(--kw-card); box-shadow: var(--lift); }
 .swatch { border-radius: 16px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); }
 .target .swatch { flex: 1.2; min-height: 104px; display: flex; align-items: center; justify-content: center; font-size: 2.4em; color: var(--kw-dim); }
@@ -63,7 +63,7 @@ button[aria-disabled="true"], button:disabled { opacity: 0.45; cursor: default; 
 .board { position: relative; overflow: hidden; border-radius: 26px; background: var(--board); box-shadow: inset 0 2px 1px #fff, inset 0 -2px 3px rgba(0, 0, 0, 0.08), 0 0 0 1px rgba(0, 0, 0, 0.09), var(--lift); touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
 .board canvas { display: block; width: 100%; height: 100%; }
 .board-tip { position: absolute; left: 10px; right: 10px; bottom: 7%; text-align: center; font-weight: 800; color: #6A625C; pointer-events: none; }
-.knife { position: absolute; left: 0; top: 0; height: min(64%, 330px); pointer-events: none; transform-origin: 50% 5%; filter: drop-shadow(7px 9px 5px rgba(0, 0, 0, 0.3)); }
+.knife { position: absolute; left: 0; top: 0; height: min(50%, 280px); pointer-events: none; transform-origin: 50% 5%; filter: drop-shadow(7px 9px 5px rgba(0, 0, 0, 0.3)); }
 .shelf { grid-area: shelf; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .shelf .go { align-self: center; min-width: min(280px, 100%); }
 .paints { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 12px; }
@@ -77,23 +77,28 @@ button[aria-disabled="true"], button:disabled { opacity: 0.45; cursor: default; 
 .meter span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 0.9em; }
 
 /* ---------- How it went ---------- */
-.result { position: absolute; inset: 0; z-index: 5; display: flex; padding: 14px; overflow-y: auto; background: var(--kw-bg); }
-.sheet { margin: auto; width: 100%; max-width: 620px; display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; }
-.sheet h2 { font-size: 2em; outline: none; }
-.sheet .pair { display: flex; width: 100%; height: clamp(120px, 32vh, 260px); border-radius: 26px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12), var(--lift); }
-.sheet .pair > div { flex: 1; display: flex; align-items: flex-end; padding: 10px 14px; }
-.sheet .pair > #resMine { justify-content: flex-end; }
-.sheet .pair > .alone { justify-content: center !important; }
-.sheet .pair span { padding: 3px 12px; border-radius: 999px; background: rgba(255, 255, 255, 0.88); color: #2B2320; font-weight: 800; }
+/* A card where the target was. On tall screens it hangs over the top of the board, which stays in view. */
+.result { grid-column: 1; grid-row: 1 / 3; align-self: start; z-index: 4; min-height: 0; max-height: 100%; overflow-y: auto; display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 10px 10px 14px; border-radius: 24px; background: var(--kw-card); box-shadow: var(--lift), 0 14px 40px rgba(40, 25, 15, 0.18); text-align: center; }
+.result h2 { font-size: 2.7em; line-height: 1.05; min-height: 1.05em; outline: none; font-variant-numeric: tabular-nums; }
+.result > * { flex: none; }
+.pair { display: flex; width: 100%; height: clamp(84px, 15vh, 170px); border-radius: 16px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); }
+.pair > div { flex: 1; background: var(--kw-border); } .pair > #resMine:not(.alone) { margin-left: -1px; }
+.pair-names { display: flex; width: 100%; }
+.pair-names span { flex: 1; min-width: 0; } .pair-names small { color: var(--kw-dim); font-weight: 700; }
+.judged .target { visibility: hidden; }
+.judged .paints, .judged .meter { opacity: 0.4; }
+.result.wait .stars, .result.wait .prompt { visibility: hidden; }
+.fly { position: absolute; left: 0; top: 0; z-index: 6; width: 90px; height: 90px; border-radius: 50%; pointer-events: none; box-shadow: inset 0 10px 16px rgba(255, 255, 255, 0.35), inset 0 -8px 14px rgba(0, 0, 0, 0.16), 0 12px 22px rgba(0, 0, 0, 0.25); }
+.go.ready { animation: ready 1.4s ease-in-out 2; }
+@keyframes ready { 50% { transform: scale(1.05); } }
+@media (prefers-reduced-motion: reduce) { .go.ready { animation: none; } }
 .stars { display: flex; gap: 6px; font-size: 2.3em; line-height: 1; }
 .stars .icon { display: block; width: 1.15em; height: 1.15em; fill: none; stroke: var(--kw-dim); stroke-width: 1.8; opacity: 0.6; }
 .stars .on .icon { fill: #F6B21B; stroke: #B87908; opacity: 1; }
-/* The result arrives in steps: your color slides in beside the target, then the stars pop. */
-.play #resMine:not(.alone) { animation: slide 0.45s cubic-bezier(0.2, 0.9, 0.3, 1); }
-.play .stars .on { animation: pop 0.4s 0.65s cubic-bezier(0.3, 1.8, 0.5, 1) backwards; }
+/* Once your color lands beside the target, the score counts up and the stars pop. */
+.play .stars .on { animation: pop 0.4s 0.6s cubic-bezier(0.3, 1.8, 0.5, 1) backwards; }
 .play .stars .on:nth-child(2) { animation-delay: 0.8s; } .play .stars .on:nth-child(3) { animation-delay: 0.95s; }
 .play.perfect .pair { animation: hop 0.5s 0.75s ease-out; }
-@keyframes slide { from { transform: translateX(100%); } }
 @keyframes pop { from { transform: scale(0); } }
 @keyframes hop { 40% { transform: scale(1.04); } }
 .prompt { font-size: 1.2em; font-weight: 800; }
@@ -121,6 +126,8 @@ button[aria-disabled="true"], button:disabled { opacity: 0.45; cursor: default; 
   .lab { grid-template: "board target" auto "board shelf" minmax(0, 1fr) / minmax(0, 1fr) clamp(330px, 32vw, 460px); }
   .shelf { justify-content: space-evenly; min-height: 0; overflow-y: auto; padding-top: 6px; }
   .paints { gap: 8px 4px; }
+  .result { grid-column: 2; grid-row: 1; box-shadow: var(--lift); }
+  .judged .target, .judged .paints, .judged .meter { display: none; }
 }
 @media (min-width: 1100px) and (min-height: 940px) and (min-aspect-ratio: 11/10) {
   .target { flex-direction: column; }
@@ -147,7 +154,8 @@ button[aria-disabled="true"], button:disabled { opacity: 0.45; cursor: default; 
   .paint { width: 43px; font-size: 0.54em; } .paint .blob { width: 44px; height: 44px; } .paint b { top: -5px; right: -3px; min-width: 0; }
   .meter { height: 22px; flex: none; }
   .tools { gap: 5px; }
-  .sheet { gap: 6px; } .sheet h2 { font-size: 1.4em; } .stars { font-size: 1.6em; }
+  .result { gap: 3px; padding: 7px 7px 8px; } .result h2 { font-size: 1.6em; } .stars { font-size: 1.3em; } .prompt { font-size: 0.9em; }
+  .pair { height: 56px; } .pair-names { font-size: 0.8em; } .name-it input { min-height: 40px; width: 150px; }
 }
 @media (max-width: 520px) {
   .home { padding: 16px; } .cards { gap: 10px; }
@@ -162,6 +170,7 @@ button[aria-disabled="true"], button:disabled { opacity: 0.45; cursor: default; 
   .shelf .tools { display: grid; grid-template-columns: repeat(4, auto); gap: 5px; }
   .shelf .plain { padding: 4px 4px; font-size: 0.74em; }
   .bar h2 { font-size: 1.1em; white-space: nowrap; }
+  .result .prompt { font-size: 1em; }
   .level { min-width: 0; } .level b { min-width: 0; }
 }
 /* However little room there is, Done stays in reach. */

@@ -79,32 +79,33 @@
         <div class="shelf">
           <div class="paints" id="paints" role="group" aria-label="Paints"></div>
           <div class="meter" id="meter" role="progressbar" aria-label="How well it's stirred" aria-valuemin="0" aria-valuemax="100"><i></i><span id="meterText"></span></div>
-          <div class="tools">
+          <div class="tools" id="tools">
             <button class="plain" id="undo"><svg class="icon" aria-hidden="true"><use href="#i-undo"/></svg>Undo</button>
             <button class="plain" id="auto"><svg class="icon" aria-hidden="true"><use href="#i-stir"/></svg>Stir for me</button>
             <button class="plain" id="half"><svg class="icon" aria-hidden="true"><use href="#i-half"/></svg>Toss half</button>
             <button class="plain" id="clear"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>Start over</button>
           </div>
           <button class="go" id="done"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Done!</button>
+          <div class="tools" id="resTools" hidden>
+            <button class="plain" id="resKeep">Add more</button>
+            <button class="plain" id="resRetry"><svg class="icon" aria-hidden="true"><use href="#i-undo"/></svg>Try again</button>
+            <button class="plain" id="resShow">See the recipe</button>
+          </div>
+          <button class="go" id="resNext" hidden></button>
         </div>
-      </div>
 
-      <!-- How it went. -->
-      <div class="result" id="result" hidden>
-        <div class="sheet" role="group" aria-labelledby="resTitle">
+        <!-- How it went: a card over the target, with the board still in view. -->
+        <div class="result" id="result" role="group" aria-labelledby="resTitle" hidden>
+          <div class="pair"><div id="resTarget"></div><div id="resMine"></div></div>
+          <div class="pair-names" id="resNames"><span><small>Target</small> <b id="resTargetName"></b></span><span><small>Yours</small> <b id="resMineName"></b></span></div>
           <h2 id="resTitle" tabindex="-1"></h2>
-          <div class="pair" id="resPair"><div id="resTarget"><span>Target</span></div><div id="resMine"><span>Yours</span></div></div>
-          <p class="stars" id="resStars"></p>
+          <p class="stars" id="resStars" role="img"></p>
           <p class="prompt" id="resSay"></p>
           <div class="recipe" id="resRecipe" hidden></div>
           <ol class="family" id="resFamily" hidden></ol>
           <label class="name-it" id="nameIt" hidden>Name your color <input id="swatchName" type="text" maxlength="24" autocomplete="off"></label>
-          <div class="tools">
-            <button class="plain" id="resKeep">Keep mixing</button>
-            <button class="plain" id="resShow">See the recipe</button>
-            <button class="go" id="resNext"></button>
-          </div>
         </div>
+        <div class="fly" id="fly" hidden></div>
       </div>
     </section>
 

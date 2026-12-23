@@ -76,8 +76,17 @@ test('stirring never makes or loses paint, and mixes it', () => {
   for (let i = 0; i < 400; i++) { const a = i / 6, r = 10 + 25 * (i % 40) / 40, nx = 120 + Math.cos(a) * r, ny = 80 + Math.sin(a) * r; b.stir(x, y, nx, ny); x = nx; y = ny }
   b.stir(x, y, -30, 200) // off the edge
   mass(b).forEach((v, i) => assert.ok(Math.abs(v - before[i]) < before[2] * 0.002, `paint ${i}: ${before[i]} became ${v}`))
-  assert.ok(e < 0.25 && b.evenness() > 0.85, `${e} to ${b.evenness()}`)
+  assert.ok(e < 0.25 && b.evenness() > 0.75, `${e} to ${b.evenness()}`)
   b.settle(1); assert.ok(b.evenness() > 0.999)
+})
+test('one pass of the blade drags paint along but leaves it streaky', () => {
+  const b = new Board(); b.dropAt(0, 90, 80); b.dropAt(2, 128, 80)
+  const at = (x, y, p) => b.cells[(y * 240 + x) * Board.N + p]
+  assert.equal(at(160, 80, 0) + at(160, 80, 2), 0)
+  for (let x = 70; x < 170; x += 5) b.stir(x, 80, x + 5, 80)
+  assert.ok(at(160, 80, 0) + at(160, 80, 2) > 0.3, 'paint came along with the blade')
+  assert.ok(b.evenness() < 0.6, `not blended yet: ${b.evenness()}`)
+  const thickest = b.cells.reduce((a, v) => Math.max(a, v), 0); assert.ok(thickest < 3.5, `it doesn't pile up: ${thickest}`)
 })
 test('a new drop shoves paint aside instead of blending into it, on any shape of board', () => {
   ;[[240, 160], [154, 248]].forEach(([w, h]) => {
@@ -94,6 +103,9 @@ test('flat, mixed paint is shown in exactly its own color', () => {
   const o = (80 * 240 + 120) * 4
   assert.deepEqual([...b.tint.slice(o, o + 4)], [...mix({ yellow: 1, blue: 1 }), 255])
   assert.deepEqual([...b.bump.slice(o, o + 2)], [128, 128])
+})
+test('one paint alone is never a mix', () => {
+  const b = new Board(); assert.equal(b.kinds(), 0); b.drop(0, 0); b.drop(0, 1); assert.equal(b.kinds(), 1); b.drop(2, 2); assert.equal(b.kinds(), 2)
 })
 test('undo and toss half', () => {
   const b = new Board(); b.drop(0, 0); const s = b.snapshot(); b.drop(1, 1); b.restore(s)

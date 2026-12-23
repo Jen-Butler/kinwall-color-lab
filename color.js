@@ -111,7 +111,7 @@
   /** 100 only for the very same color. A difference of 1 scores about 95, 3 about 83, 5 about 72, 10 about 48. */
   function score(mine, target) {
     if (mine[0] === target[0] && mine[1] === target[1] && mine[2] === target[2]) return 100
-    return Math.min(99, Math.round(100 * Math.exp(-Math.pow(ciede2000(cielab(mine), cielab(target)) / 13, 1.15))))
+    return Math.min(99, Math.max(1, Math.round(100 * Math.exp(-Math.pow(ciede2000(cielab(mine), cielab(target)) / 13, 1.15)))))
   }
   var MATCH = 85, FAR = 50 // a match (counts toward the next level), and far off (counts toward an easier one)
   function stars(pct) { return pct >= 95 ? 3 : pct >= MATCH ? 2 : pct >= 70 ? 1 : 0 }
