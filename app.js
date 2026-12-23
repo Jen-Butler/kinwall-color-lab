@@ -1,7 +1,7 @@
-// app.js: the screens. The colors are in color.js, the wet paint in board.js.
+// app.js: the screens. The colors are in color.js, the wet paint in board.js and its looks in paint.js.
 ;(function () {
   'use strict'
-  var C = window.Color, Board = window.Board
+  var C = window.Color, Board = window.Board, Paint = window.Paint
   var $ = function (id) { return document.getElementById(id) }
   var MAX_DROPS = 16, MAX_SWATCHES = 80, UNDOS = 8, READY = 0.9 // stirred this well, it finishes blending by itself
   var ctx = null, connected = false, screen = 'home', still = false
@@ -44,15 +44,32 @@
     box.textContent = ''
     wholeDrops(amounts).forEach(function (n, i) {
       if (!n) return
-      var s = document.createElement('span'), dot = document.createElement('i')
-      dot.style.setProperty('--c', C.css(C.mix(C.only(i))))
+      var s = document.createElement('span'), dot = Paint.blob(C.only(i), 64)
       s.appendChild(dot); s.appendChild(document.createTextNode(n + ' ' + C.PAINTS[i].name.toLowerCase()))
       box.appendChild(s)
     })
   }
 
+  function icon(name) { return '<svg class="icon" aria-hidden="true"><use href="#i-' + name + '"/></svg>' }
+
   // ---------- Home ----------
+  /** The strip of paint across the top: every paint in a row, with a blade drawn through them. */
+  var banner = null
+  function paintBanner() {
+    var box = $('banner'), w = Math.round(box.clientWidth * sharp()), h = Math.round(box.clientHeight * sharp())
+    if (!w || !h) return
+    if (!banner) {
+      var b = new Board(330, 84), x = 0, y = 42
+      ;[1, 0, 6, 2, 5, 3, 4].forEach(function (p, i) { b.dropAt(p, 30 + i * 45, i % 2 ? 34 : 50) })
+      for (var i = 1; i < 150; i++) { var nx = 12 + i * 1.75, ny = 42 + Math.sin(i / 7) * 20; if (i > 1) b.stir(x, y, nx, ny); x = nx; y = ny }
+      banner = { board: b, painter: new Paint.Painter(box) }
+    }
+    banner.painter.draw(banner.board, w, h)
+  }
+  /** Screen dots per CSS pixel, kept reasonable for small computers. */
+  function sharp() { return Math.min(2, window.devicePixelRatio || 1) }
   function paintHome() {
+    paintBanner()
     if (ctx && ctx.member) $('hello').textContent = 'Hi ' + ctx.member.name + '! What shall we mix?'
     $('subMatch').textContent = 'Level ' + progress.level + ': ' + C.LEVELS[progress.level - 1].about.toLowerCase()
     $('subDaily').textContent = today.day === C.dayKey(new Date()) && today.best ? 'Your best today: ' + today.best + '%' : 'One color for the whole family'
@@ -63,7 +80,7 @@
   // kind: 'match', 'daily', 'free' or 'again' (a color from the book).
   var round = null, recent = []
   var board = new Board(), undo = [], mixed = false, busy = false
-  var canvas = $('paint'), pen = canvas.getContext('2d'), img = pen.createImageData(Board.W, Board.H)
+  var painter = new Paint.Painter($('paint'))
 
   function start(kind, swatch) {
     var level = C.LEVELS[progress.level - 1], day = C.dayKey(new Date())
@@ -86,16 +103,17 @@
     cover(false)
     if (round.memory) { $('say').textContent = 'Take a good look. It hides in a moment!'; coverIn(6000) }
     paintShelf()
-    board.clear(); undo = []; mixed = false; busy = false
+    board.clear(); undo = []; mixed = false; busy = false; finger = null; last = null
+    $('knifePaint').style.opacity = 0 // a clean blade for each color
     show('mix')
     changed()
-    parkStick()
+    parkKnife()
   }
   var coverTimer = null
   function cover(yes) {
     clearTimeout(coverTimer)
     $('targetSwatch').classList.toggle('covered', yes)
-    $('targetSwatch').textContent = yes ? '🙈' : ''
+    $('covered').hidden = !yes
     $('peek').hidden = !yes
   }
   function coverIn(ms) { coverTimer = setTimeout(function () { cover(true); $('say').textContent = 'Now mix it from memory.' }, ms) }
@@ -107,8 +125,8 @@
     box.textContent = ''
     if (round.kind !== 'match') return
     var down = document.createElement('button'), label = document.createElement('b'), up = document.createElement('button')
-    down.textContent = '◀'; down.setAttribute('aria-label', 'Easier level')
-    up.textContent = '▶'; up.setAttribute('aria-label', 'Harder level')
+    down.innerHTML = icon('left'); down.setAttribute('aria-label', 'Easier level')
+    up.innerHTML = icon('right'); up.setAttribute('aria-label', 'Harder level')
     label.textContent = 'Level ' + progress.level
     down.disabled = progress.level <= 1; up.disabled = progress.level >= C.LEVELS.length
     var go = function (by) { round.scored = true; progress = { level: progress.level + by, up: 0, down: 0 }; save('progress', progress); start('match') }
@@ -120,9 +138,8 @@
     var box = $('paints')
     box.textContent = ''
     round.paints.forEach(function (p) {
-      var b = document.createElement('button'), dot = document.createElement('i'), n = document.createElement('b')
+      var b = document.createElement('button'), dot = Paint.blob(C.only(p), 160), n = document.createElement('b')
       b.className = 'paint'; b.setAttribute('data-paint', p)
-      dot.style.setProperty('--c', C.css(C.mix(C.only(p))))
       b.appendChild(dot); b.appendChild(document.createTextNode(C.PAINTS[p].name)); b.appendChild(n)
       tap(b, function () { add(p) })
       box.appendChild(b)
@@ -163,21 +180,21 @@
   // ---------- Stirring ----------
   var last = null, finger = null, frames = 0
   function place(e) {
-    var r = canvas.getBoundingClientRect()
-    return [(e.clientX - r.left) / r.width * Board.W, (e.clientY - r.top) / r.height * Board.H]
+    var r = $('board').getBoundingClientRect()
+    return [(e.clientX - r.left) / r.width * board.w, (e.clientY - r.top) / r.height * board.h]
   }
-  function stickAt(x, y, lean) {
-    var st = $('stick'), b = $('board'), w = b.clientWidth, sw = w * 0.13
-    st.style.transform = 'translate(' + (x / Board.W * w - sw / 2) + 'px,' + (y / Board.H * b.clientHeight - sw * 0.35) + 'px) rotate(' + lean + 'deg)'
+  function knifeAt(x, y, lean) {
+    var b = $('board'), w = $('knife').clientWidth
+    $('knife').style.transform = 'translate(' + (x / board.w * b.clientWidth - w / 2) + 'px,' + (y / board.h * b.clientHeight - w * 0.45) + 'px) rotate(' + lean + 'deg)'
   }
-  function parkStick() { stickAt(Board.W * 0.87, Board.H * 0.42, -14); }
+  function parkKnife() { knifeAt(board.w * 0.82, board.h * 0.4, -12) }
   function stirTo(x, y) {
     if (last) { board.stir(last[0], last[1], x, y) }
     last = [x, y]
-    stickAt(x, y, -24)
-    var i = (Math.max(0, Math.min(Board.H - 1, Math.round(y))) * Board.W + Math.max(0, Math.min(Board.W - 1, Math.round(x)))) * Board.N, m = 0
+    knifeAt(x, y, -26)
+    var i = (Math.max(0, Math.min(board.h - 1, Math.round(y))) * board.w + Math.max(0, Math.min(board.w - 1, Math.round(x)))) * Board.N, m = 0
     for (var p = 0; p < Board.N; p++) m += board.cells[i + p]
-    if (m > 0.05) $('stickTip').setAttribute('fill', C.css(C.mixInto([0, 0, 0], board.cells, i)))
+    if (m > 0.05) { $('knifePaint').style.fill = C.css(C.mixInto([0, 0, 0], board.cells, i)); $('knifePaint').style.opacity = 1 }
   }
   $('board').addEventListener('pointerdown', function (e) {
     if (busy || finger !== null || e.button > 0) return
@@ -195,7 +212,7 @@
   function lift(e) {
     if (e.pointerId !== finger) return
     finger = null; last = null
-    if (!busy) { checkMixed(); parkStick() }
+    if (!busy) { checkMixed(); parkKnife() }
   }
   $('board').addEventListener('pointerup', lift)
   $('board').addEventListener('pointercancel', lift)
@@ -221,30 +238,49 @@
     remember()
     if (still) { board.gather(); mixed = true; changed(); return }
     busy = true; last = null; changed()
-    var n = 0, turns = 96, mine = round, reach = Math.min(66, 14 + 15 * Math.sqrt(board.total()))
+    var n = 0, turns = 96, mine = round, reach = Math.min(78, 14 + 17 * Math.sqrt(board.total())), wide = Math.sqrt(board.w / board.h)
     ;(function next() {
       if (round !== mine) return
       var t = n / turns, a = t * Math.PI * 2 * 4, r = reach * (1 - 0.75 * t)
-      stirTo(Board.W / 2 + Math.cos(a) * r * 1.2, Board.H / 2 + Math.sin(a) * r)
+      stirTo(board.w / 2 + Math.cos(a) * r * wide, board.h / 2 + Math.sin(a) * r / wide)
       if (t > 0.4) board.settle(0.06)
       if (n % 8 === 0) paintMeter()
       if (++n < turns) return requestAnimationFrame(next)
-      last = null; parkStick(); blend(12)
+      last = null; parkKnife(); blend(12)
     })()
   })
-  ;(function frame() {
+  var ease = 1, ticks = 0, since = 0
+  /** Too slow while stirring? Draw a little less sharply, so the paint keeps up with the finger. */
+  function keepUp(now) {
+    if (finger === null && !busy) { ticks = 0; return }
+    if (!ticks++) since = now
+    if (ticks <= 20) return
+    if ((now - since) / 20 > 30 && ease > 0.35) { ease *= 0.75; fit() }
+    ticks = 0
+  }
+  ;(function frame(now) {
     if (screen === 'mix') {
-      var d = board.draw(img)
-      if (d) pen.putImageData(img, 0, 0, d[0], d[1], d[2] - d[0] + 1, d[3] - d[1] + 1)
+      keepUp(now)
+      if (size[0]) painter.draw(board, size[0], size[1])
       if (finger !== null && ++frames % 10 === 0) checkMixed()
     }
     requestAnimationFrame(frame)
   })()
+  var size = [0, 0]
+  /** Fill the room there is. The board takes the room's shape while it's empty, and keeps it once there's paint. */
   function fit() {
-    var room = $('boardRoom'), w = Math.min(room.clientWidth, room.clientHeight * Board.W / Board.H)
-    if (!(w > 0)) return
-    $('board').style.width = Math.floor(w) + 'px'; $('board').style.height = Math.floor(w * Board.H / Board.W) + 'px'
-    parkStick()
+    var room = $('boardRoom'), rw = room.clientWidth, rh = room.clientHeight
+    if (screen === 'home') paintBanner()
+    if (!(rw > 0 && rh > 0)) return
+    if (!board.total() && !undo.length) {
+      var shape = Math.max(0.6, Math.min(1.7, rw / rh)), gw = Math.round(Math.sqrt(38400 * shape)), gh = Math.round(38400 / gw)
+      if (gw !== board.w || gh !== board.h) board = new Board(gw, gh)
+    }
+    var w = Math.floor(Math.min(rw, rh * board.w / board.h)), h = Math.floor(w * board.h / board.w)
+    var px = Math.min(sharp(), Math.sqrt(1.6e6 / (w * h))) * ease
+    $('board').style.width = w + 'px'; $('board').style.height = h + 'px'
+    size = [Math.round(w * px), Math.round(h * px)]
+    if (finger === null && !busy) parkKnife()
   }
   window.addEventListener('resize', fit)
   if (window.ResizeObserver) new ResizeObserver(fit).observe($('boardRoom'))
@@ -265,29 +301,44 @@
     $('resRecipe').hidden = !free
     $('resKeep').hidden = false
     $('resShow').hidden = free || round.kind === 'daily'
-    $('resNext').textContent = free ? 'Save it' : round.kind === 'match' ? 'Next color ▶' : 'All done'
+    $('resNext').textContent = free ? 'Save it' : round.kind === 'match' ? 'Next color' : 'All done'
     if (free) {
-      $('resTitle').textContent = 'You made a color!'
+      $('resTitle').textContent = 'You made a color!'; $('resTitle').removeAttribute('aria-label')
       $('resSay').textContent = ''
       $('swatchName').value = C.nameOf(mine)
       paintRecipe($('resRecipe'), board.amounts)
     } else {
       var pct = C.score(mine, round.target.rgb), s = C.stars(pct), diff = C.difference(mine, round.target.rgb)
       $('resTarget').style.background = C.css(round.target.rgb)
-      $('resTitle').textContent = pct + '% match'
-      $('resStars').textContent = '★★★'.slice(0, s) + '☆☆☆'.slice(s)
+      countUp(pct)
+      $('resStars').innerHTML = [1, 2, 3].map(function (n) { return '<span class="' + (n <= s ? 'on' : '') + '">' + icon('star') + '</span>' }).join('')
       $('resStars').setAttribute('aria-label', s + ' of 3 stars')
-      $('resSay').textContent = (pct === 100 ? 'Perfect! You got it exactly.' : s === 3 ? 'Wow, so close!' : s === 2 ? 'Great match!' : s === 1 ? 'Getting there!' : 'Good start!') + (pct < 100 && diff ? ' The target is ' + diff + '.' : '')
+      $('resSay').textContent = (pct === 100 ? 'Perfect! You got it exactly.' : s === 3 ? 'Wow, you can hardly tell them apart!' : s === 2 ? 'Great match!' : s === 1 ? 'Close, but you can see the difference.' : pct >= 40 ? 'Getting there!' : 'Good start!') + (pct < 100 && diff ? ' The target is ' + (s === 3 ? 'just a touch ' : '') + diff + '.' : '')
       if (pct > round.best) round.best = pct
       paintBest()
       if (round.kind === 'daily') family(pct)
-      if (pct >= 85 && round.kind === 'match') keep(C.nameOf(mine), board.amounts, true)
+      if (pct >= C.MATCH && round.kind === 'match') keep(C.nameOf(mine), board.amounts, true)
     }
+    $('result').className = 'result' + (still ? '' : ' play') + (!free && pct === 100 ? ' perfect' : '')
     $('result').hidden = false
     sheet(true)
     $('result').scrollTop = 0
     $('resTitle').focus()
   })
+  /** The score, counting up to where it lands. */
+  function countUp(pct) {
+    var t0 = 0, mine = round, title = $('resTitle')
+    title.textContent = pct + '% match'
+    if (still) return
+    title.setAttribute('aria-label', pct + '% match')
+    requestAnimationFrame(function next(now) {
+      t0 = t0 || now
+      var k = Math.min(1, (now - t0) / 700)
+      if (round !== mine || !round.target) return
+      title.textContent = Math.round(pct * (1 - Math.pow(1 - k, 3))) + '% match'
+      if (k < 1) requestAnimationFrame(next)
+    })
+  }
   tap($('resKeep'), function () { $('result').hidden = true; sheet(false); if (round.memory) cover(true) })
   tap($('resShow'), function () {
     paintRecipe($('resRecipe'), round.target.amounts)
@@ -361,7 +412,7 @@
     $('bookNote').textContent = swatches.length ? 'Tap a color to see how you made it.' : 'Nothing here yet. Colors you match well or save in Free Mix are kept here.'
     swatches.forEach(function (s, i) {
       var li = document.createElement('li'), b = document.createElement('button'), c = document.createElement('i')
-      c.style.setProperty('--c', C.css(C.mix(s.a)))
+      c.style.background = C.css(C.mix(s.a))
       b.setAttribute('aria-pressed', i === picked ? 'true' : 'false')
       b.appendChild(c); b.appendChild(document.createTextNode(s.n))
       b.onclick = function () { picked = picked === i ? -1 : i; var y = box.scrollTop; paintBook(); box.scrollTop = y }

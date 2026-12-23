@@ -26,6 +26,30 @@ test('the right recipe always scores 100, and every level can be made from its o
     }
   })
 })
+test('the difference between two colors matches published CIEDE2000 values', () => {
+  // From Sharma, Wu and Dalal's test data.
+  ;[[[50, 2.6772, -79.7751], [50, 0, -82.7485], 2.0425], [[50, 2.5, 0], [73, 25, -18], 27.1492], [[50, 2.5, 0], [50, 3.2592, 0.335], 1], [[2.0776, 0.0795, -1.135], [0.9033, -0.0636, -0.5514], 0.9082], [[50, -1, 2], [50, 0, 0], 2.3669], [[60.2574, -34.0099, 36.2677], [60.4626, -34.1751, 39.4387], 1.2644]].forEach(([a, b, d]) => {
+    assert.ok(Math.abs(C.ciede2000(a, b) - d) < 1e-4, `${C.ciede2000(a, b)} is not ${d}`)
+  })
+})
+test('a mix that looks off is not a match', () => {
+  assert.equal(C.score([120, 80, 60], [120, 80, 60]), 100)
+  const hair = C.score([120, 80, 60], [120, 80, 61]); assert.ok(hair >= 97 && hair < 100, 'only the very same color is 100')
+  C.LEVELS.forEach((l, n) => {
+    const rand = C.seeded('miss' + n)
+    for (let i = 0; i < 60; i++) {
+      const t = C.makeTarget(l, rand)
+      l.paints.forEach(p => [1, -1].forEach(by => {
+        const a = t.amounts.slice(); a[p] += by
+        if (a[p] < 0 || !a.some(Boolean)) return
+        const mine = C.mix(a), off = C.ciede2000(C.cielab(mine), C.cielab(t.rgb)), pct = C.score(mine, t.rgb)
+        if (off > 3) assert.ok(pct < C.MATCH, `${off} off still scored ${pct}`)
+        if (off > 1.2) assert.ok(C.stars(pct) < 3)
+        if (off < 2) assert.ok(pct >= C.MATCH, 'close enough to fool most eyes counts')
+      }))
+    }
+  })
+})
 test("today's color is the same for everyone and changes each day", () => {
   assert.deepEqual(C.daily('2026-12-20'), C.daily('2026-12-20'))
   assert.notDeepEqual(C.daily('2026-12-20').rgb, C.daily('2026-12-21').rgb)
@@ -54,6 +78,22 @@ test('stirring never makes or loses paint, and mixes it', () => {
   mass(b).forEach((v, i) => assert.ok(Math.abs(v - before[i]) < before[2] * 0.002, `paint ${i}: ${before[i]} became ${v}`))
   assert.ok(e < 0.25 && b.evenness() > 0.85, `${e} to ${b.evenness()}`)
   b.settle(1); assert.ok(b.evenness() > 0.999)
+})
+test('a new drop shoves paint aside instead of blending into it, on any shape of board', () => {
+  ;[[240, 160], [154, 248]].forEach(([w, h]) => {
+    const b = new Board(w, h)
+    for (let i = 0; i < 16; i++) b.drop(i % 2 ? 2 : 0, i)
+    const m = mass(b)
+    assert.ok(Math.abs(m[0] - m[2]) < m[0] * 0.001 && Math.abs(m[0] - 8 * Board.UNIT) < m[0] * 0.001, `${m}`)
+    assert.ok(b.evenness() < 0.2, `${b.evenness()}`)
+  })
+})
+test('flat, mixed paint is shown in exactly its own color', () => {
+  const b = new Board(); b.drop(0, 0); b.drop(2, 1); b.gather()
+  assert.equal(b.field(), true); assert.equal(b.field(), false)
+  const o = (80 * 240 + 120) * 4
+  assert.deepEqual([...b.tint.slice(o, o + 4)], [...mix({ yellow: 1, blue: 1 }), 255])
+  assert.deepEqual([...b.bump.slice(o, o + 2)], [128, 128])
 })
 test('undo and toss half', () => {
   const b = new Board(); b.drop(0, 0); const s = b.snapshot(); b.drop(1, 1); b.restore(s)

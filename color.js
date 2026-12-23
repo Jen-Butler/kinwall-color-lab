@@ -86,20 +86,42 @@
     return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s]
   }
   function distance(a, b) { var p = lab(a), q = lab(b); return Math.sqrt(Math.pow(p[0] - q[0], 2) + Math.pow(p[1] - q[1], 2) + Math.pow(p[2] - q[2], 2)) }
-  function score(mine, target) {
-    // The wrong hue counts for more than a bit too light or dark: gray-green is no match for brown.
-    var p = lab(mine), q = lab(target), d = Math.sqrt(Math.pow(p[0] - q[0], 2) + 4 * (Math.pow(p[1] - q[1], 2) + Math.pow(p[2] - q[2], 2)))
-    if (d < 0.008) return 100
-    return Math.max(0, Math.min(99, Math.round(100 * Math.exp(-Math.pow(d / 0.27, 1.15)))))
+  // The score uses CIEDE2000, the paint and print trade's measure of how different two colors look:
+  // about 1 is the smallest difference most people can see side by side, and 10 is plainly another color.
+  function cielab(rgb) {
+    var c = rgb.map(function (v) { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) })
+    var f = [(0.4124564 * c[0] + 0.3575761 * c[1] + 0.1804375 * c[2]) / 0.95047, 0.2126729 * c[0] + 0.7151522 * c[1] + 0.072175 * c[2], (0.0193339 * c[0] + 0.119192 * c[1] + 0.9503041 * c[2]) / 1.08883].map(function (t) { return t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116 })
+    return [116 * f[1] - 16, 500 * (f[0] - f[1]), 200 * (f[1] - f[2])]
   }
-  function stars(pct) { return pct >= 95 ? 3 : pct >= 85 ? 2 : pct >= 70 ? 1 : 0 }
+  function ciede2000(p, q) {
+    var rad = Math.PI / 180, far = Math.pow(25, 7)
+    var c7 = Math.pow((Math.hypot(p[1], p[2]) + Math.hypot(q[1], q[2])) / 2, 7), g = 1.5 - 0.5 * Math.sqrt(c7 / (c7 + far))
+    var a1 = p[1] * g, a2 = q[1] * g, c1 = Math.hypot(a1, p[2]), c2 = Math.hypot(a2, q[2]), gray = !(c1 * c2)
+    var h1 = (Math.atan2(p[2], a1) / rad + 360) % 360, h2 = (Math.atan2(q[2], a2) / rad + 360) % 360
+    var turn = gray ? 0 : h2 - h1
+    if (turn > 180) turn -= 360; else if (turn < -180) turn += 360
+    var h = gray ? h1 + h2 : (h1 + turn / 2 + 360) % 360, c = (c1 + c2) / 2, l = (p[0] + q[0]) / 2 - 50
+    var t = 1 - 0.17 * Math.cos((h - 30) * rad) + 0.24 * Math.cos(2 * h * rad) + 0.32 * Math.cos((3 * h + 6) * rad) - 0.2 * Math.cos((4 * h - 63) * rad)
+    var dL = (q[0] - p[0]) / (1 + 0.015 * l * l / Math.sqrt(20 + l * l)), dC = (c2 - c1) / (1 + 0.045 * c)
+    var dH = 2 * Math.sqrt(c1 * c2) * Math.sin(turn / 2 * rad) / (1 + 0.015 * c * t)
+    c7 = Math.pow(c, 7)
+    var twist = -2 * Math.sqrt(c7 / (c7 + far)) * Math.sin(60 * rad * Math.exp(-Math.pow((h - 275) / 25, 2)))
+    return Math.sqrt(dL * dL + dC * dC + dH * dH + twist * dC * dH)
+  }
+  /** 100 only for the very same color. A difference of 1 scores about 95, 3 about 83, 5 about 72, 10 about 48. */
+  function score(mine, target) {
+    if (mine[0] === target[0] && mine[1] === target[1] && mine[2] === target[2]) return 100
+    return Math.min(99, Math.round(100 * Math.exp(-Math.pow(ciede2000(cielab(mine), cielab(target)) / 13, 1.15))))
+  }
+  var MATCH = 85, FAR = 50 // a match (counts toward the next level), and far off (counts toward an easier one)
+  function stars(pct) { return pct >= 95 ? 3 : pct >= MATCH ? 2 : pct >= 70 ? 1 : 0 }
 
   /** What the target has that this mix doesn't, in words: 'lighter and more yellow', or ''. */
   function difference(mine, target) {
     var m = lab(mine), t = lab(target), d = [t[0] - m[0], t[1] - m[1], t[2] - m[2]]
     var all = [[Math.abs(d[0]), d[0] > 0 ? 'lighter' : 'darker'], [Math.abs(d[1]), d[1] > 0 ? 'more red' : 'more green'], [Math.abs(d[2]), d[2] > 0 ? 'more yellow' : 'more blue']]
     all.sort(function (a, b) { return b[0] - a[0] })
-    if (all[0][0] < 0.008) return ''
+    if (all[0][0] < 0.004) return ''
     return all[0][1] + (all[1][0] > 0.02 && all[1][0] > all[0][0] * 0.4 ? ' and ' + all[1][1] : '')
   }
 
@@ -177,13 +199,13 @@
   /** Three good ones in a row go up a level; three far off in a row ease down. */
   function levelAfter(state, pct) {
     var s = { level: state.level, up: state.up || 0, down: state.down || 0 }
-    if (pct >= 85) { s.up++; s.down = 0 } else if (pct < 70) { s.down++; s.up = 0 } else { s.up = 0; s.down = 0 }
+    if (pct >= MATCH) { s.up++; s.down = 0 } else if (pct < FAR) { s.down++; s.up = 0 } else { s.up = 0; s.down = 0 }
     if (s.up >= 3) { s.up = 0; if (s.level < LEVELS.length) s.level++ }
     if (s.down >= 3) { s.down = 0; if (s.level > 1) s.level-- }
     return s
   }
 
-  var api = { PAINTS: PAINTS, LEVELS: LEVELS, DAILY: DAILY, mix: mix, mixInto: mixInto, css: css, lab: lab, distance: distance, score: score, stars: stars, difference: difference, nameOf: nameOf, makeTarget: makeTarget, seeded: seeded, dayKey: dayKey, daily: daily, levelAfter: levelAfter, only: only }
+  var api = { PAINTS: PAINTS, LEVELS: LEVELS, DAILY: DAILY, mix: mix, mixInto: mixInto, css: css, lab: lab, distance: distance, cielab: cielab, ciede2000: ciede2000, score: score, stars: stars, MATCH: MATCH, difference: difference, nameOf: nameOf, makeTarget: makeTarget, seeded: seeded, dayKey: dayKey, daily: daily, levelAfter: levelAfter, only: only }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else root.Color = api
 })(this)

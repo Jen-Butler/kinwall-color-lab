@@ -7,11 +7,14 @@ A Kinwall activity about mixing paint, ages 5 and up. Everything is saved for ea
 - **Free Mix:** mix anything, name it and save it.
 - **Swatch Book:** up to 80 colors with their recipes, each ready to mix again.
 
-Match It moves up a level after three matches of 85% or better in a row and eases off after three under 70%;
+Scores go by how different two colors look (CIEDE2000). 100% is the very same color, 95% is hard to tell apart,
+and a match is 85% or better: a difference you have to look for. A mix that's plainly another color scores under 50%.
+Match It moves up a level after three matches in a row and eases off after three under 50%;
 the player can also pick a level. There's no sound, so music in Kinwall keeps playing.
 
 - `color.js`: the paints, how they mix (Kubelka-Munk, so yellow and blue make green), the score, names and levels.
 - `board.js`: the wet paint. Stirring moves paint but never makes or loses any.
+- `paint.js`: how the paint looks: thick, wet and lit from the upper left (WebGL, with a simpler look where there's none).
 - `app.js`: the screens. `kinwall.js`: Kinwall's SDK, unchanged.
 - Tests: `node --test test/logic.test.js`.
 - Preview: `python3 -m http.server 8000`, then open http://localhost:8000/dev/.

@@ -7,45 +7,72 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- Icons and the palette knife's metal and wood. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <linearGradient id="g-steel" x1="0" x2="1" y1="0" y2="0.25"><stop offset="0" stop-color="#8E979F"/><stop offset="0.2" stop-color="#F4F7F9"/><stop offset="0.42" stop-color="#B4BDC5"/><stop offset="0.6" stop-color="#E6EBEF"/><stop offset="0.82" stop-color="#98A2AB"/><stop offset="1" stop-color="#5F6972"/></linearGradient>
+      <linearGradient id="g-neck" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#737D86"/><stop offset="0.35" stop-color="#F2F5F7"/><stop offset="1" stop-color="#59626A"/></linearGradient>
+      <linearGradient id="g-brass" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#8C6420"/><stop offset="0.35" stop-color="#FBE3A0"/><stop offset="0.6" stop-color="#D3A443"/><stop offset="1" stop-color="#6F4C14"/></linearGradient>
+      <linearGradient id="g-wood" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#5A2712"/><stop offset="0.3" stop-color="#C9713A"/><stop offset="0.45" stop-color="#A9552A"/><stop offset="1" stop-color="#42190B"/></linearGradient>
+      <linearGradient id="g-wet" x1="0" x2="1" y1="0" y2="0.3"><stop offset="0" stop-color="#fff" stop-opacity="0.1"/><stop offset="0.3" stop-color="#fff" stop-opacity="0.5"/><stop offset="0.5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity="0.25"/></linearGradient>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H5m6-7-7 7 7 7"/></symbol>
+      <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+      <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+      <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5.5 5.5 0 0 1 0 11H9"/></symbol>
+      <symbol id="i-stir" viewBox="0 0 24 24"><path d="M12 12c0-1.8 2.8-1.8 2.8.6 0 3-5.8 3.2-5.8-.8 0-5 8.8-5.4 9.2.6.4 6.6-8.6 8.6-12.2 4.2C2.2 12 5 4.4 12 3.6"/></symbol>
+      <symbol id="i-half" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17Z" fill="currentColor"/></symbol>
+      <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5m4-5v5"/></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m4.5 12.5 5 5 10-11"/></symbol>
+      <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="3" fill="currentColor"/></symbol>
+      <symbol id="i-hidden" viewBox="0 0 24 24"><path d="M3 10s3.6 5 9 5 9-5 9-5M5 13l-2 3m7-1-1 3.5m6-3.5 1 3.5M19 13l2 3"/></symbol>
+      <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2.5 2.9 6.1 6.7.8-5 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-5-4.6 6.7-.8Z"/></symbol>
+    </defs>
+  </svg>
   <main>
     <!-- Home: pick what to do. -->
     <section id="home" class="screen home">
-      <h1><span aria-hidden="true">🎨</span> Color Lab</h1>
+      <canvas id="banner" class="banner" aria-hidden="true"></canvas>
+      <h1>Color Lab</h1>
       <p class="dim" id="hello">Mix paints and see what you can make.</p>
       <div class="cards">
-        <button class="card" data-go="match"><span class="card-emoji" aria-hidden="true">🎯</span><span class="card-title">Match It</span><span class="card-sub" id="subMatch">Mix the color you see</span></button>
-        <button class="card" data-go="daily"><span class="card-emoji" aria-hidden="true">📅</span><span class="card-title">Today's Color</span><span class="card-sub" id="subDaily">One color for the whole family</span></button>
-        <button class="card" data-go="free"><span class="card-emoji" aria-hidden="true">🧪</span><span class="card-title">Free Mix</span><span class="card-sub">Invent colors and name them</span></button>
-        <button class="card" data-go="book"><span class="card-emoji" aria-hidden="true">📔</span><span class="card-title">Swatch Book</span><span class="card-sub" id="subBook">Your colors and how to make them</span></button>
+        <button class="card" data-go="match"><svg class="art" viewBox="0 0 120 72" aria-hidden="true"><rect x="8" y="8" width="104" height="56" rx="16" fill="#F08A4B"/><path d="M60 8h36a16 16 0 0 1 16 16v24a16 16 0 0 1-16 16H60Z" fill="#EE9A63"/><path d="M60 8v56" stroke="#fff" stroke-width="3" stroke-dasharray="5 5"/><circle cx="60" cy="36" r="15" fill="#fff"/><path d="m53 36.5 5 5 9.5-10.5" fill="none" stroke="#2E9E5B" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="card-title">Match It</span><span class="card-sub" id="subMatch">Mix the color you see</span></button>
+        <button class="card" data-go="daily"><svg class="art" viewBox="0 0 120 72" aria-hidden="true"><rect x="28" y="8" width="64" height="58" rx="11" fill="#fff" stroke="#D9CFC6" stroke-width="2"/><path d="M28 24V19a11 11 0 0 1 11-11h42a11 11 0 0 1 11 11v5Z" fill="#E2574C"/><path d="M44 4v9m32-9v9" stroke="#7A6158" stroke-width="4" stroke-linecap="round"/><path d="M46 44c-1-9 8-13 16-12s15 5 13 14-9 12-16 11-12-4-13-13Z" fill="#27A5A0"/><path d="M52 41c1-4 5-6 9-6" stroke="#fff" stroke-opacity=".75" stroke-width="3" fill="none" stroke-linecap="round"/></svg><span class="card-title">Today's Color</span><span class="card-sub" id="subDaily">One color for the whole family</span></button>
+        <button class="card" data-go="free"><svg class="art" viewBox="0 0 120 72" aria-hidden="true"><circle cx="42" cy="27" r="20" fill="#F7D21E"/><circle cx="78" cy="27" r="20" fill="#2C62C9"/><circle cx="60" cy="48" r="20" fill="#DD3F9E"/><path d="M60 18.3a20 20 0 0 1 1.8 11.3 20 20 0 0 0-3.6 0A20 20 0 0 1 60 18.3Z" fill="#2F9A4B"/><path d="M58.2 29.6A20 20 0 0 1 42 47a20 20 0 0 1-1.5 0A20 20 0 0 1 58.2 28Z" fill="#F0803A"/><path d="M61.8 28A20 20 0 0 0 78 47a20 20 0 0 0 1.5 0A20 20 0 0 0 61.8 28Z" fill="#7440B4"/><path d="M29 22c2-5 6-8 11-8m27 7c2-4 5-6 9-7" stroke="#fff" stroke-opacity=".7" stroke-width="3" fill="none" stroke-linecap="round"/></svg><span class="card-title">Free Mix</span><span class="card-sub">Invent colors and name them</span></button>
+        <button class="card" data-go="book"><svg class="art" viewBox="0 0 120 72" aria-hidden="true"><g stroke="#fff" stroke-width="2"><rect x="47" y="6" width="26" height="58" rx="6" fill="#3D7FD0" transform="rotate(-48 60 58)"/><rect x="47" y="6" width="26" height="58" rx="6" fill="#2BA58F" transform="rotate(-24 60 58)"/><rect x="47" y="6" width="26" height="58" rx="6" fill="#F2BE22"/><rect x="47" y="6" width="26" height="58" rx="6" fill="#EE7A4A" transform="rotate(24 60 58)"/><rect x="47" y="6" width="26" height="58" rx="6" fill="#C93A6B" transform="rotate(48 60 58)"/></g><circle cx="60" cy="58" r="4" fill="#fff"/></svg><span class="card-title">Swatch Book</span><span class="card-sub" id="subBook">Your colors and how to make them</span></button>
       </div>
     </section>
 
     <!-- The mixing board, for matching, today's color and free mixing. -->
     <section id="mix" class="screen mode" hidden>
       <header class="bar">
-        <button class="plain" id="mixBack"><span aria-hidden="true">←</span> Back</button>
+        <button class="plain" id="mixBack"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>Back</button>
         <h2 id="mixTitle"></h2>
         <span class="level" id="level"></span>
       </header>
       <p class="say" id="say" aria-live="polite"></p>
       <div class="lab">
         <div class="target" id="target">
-          <div class="swatch" id="targetSwatch" role="img"></div>
+          <div class="swatch" id="targetSwatch" role="img"><span id="covered" hidden><svg class="icon" aria-hidden="true"><use href="#i-hidden"/></svg></span></div>
           <div class="target-text">
             <span class="dim">Make this color</span>
             <strong id="targetName"></strong>
             <span class="dim" id="targetBest"></span>
-            <button class="plain" id="peek" hidden>👀 Peek</button>
+            <button class="plain" id="peek" hidden><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg>Peek</button>
           </div>
         </div>
         <div class="board-room" id="boardRoom">
           <div class="board" id="board" aria-label="Mixing board. Drag to stir, or use Stir for me.">
-            <canvas id="paint" width="240" height="160"></canvas>
+            <canvas id="paint"></canvas>
             <p class="board-tip" id="boardTip">Tap a paint to drop some here</p>
-            <svg class="stick" id="stick" viewBox="0 0 60 200" aria-hidden="true">
-              <path d="M18 24 C18 4 42 4 42 24 L38 184 C38 198 22 198 22 184 Z" fill="#D9A766" stroke="#A87838" stroke-width="2"/>
-              <path d="M27 60 L28 178 M33 80 L32 150" stroke="#BD8A4A" stroke-width="1.6" fill="none"/>
-              <path id="stickTip" d="M18 24 C18 4 42 4 42 24 L41 58 C36 52 32 66 28 58 C25 52 22 62 19 56 Z" fill="none"/>
+            <svg class="knife" id="knife" viewBox="0 0 60 260" aria-hidden="true">
+              <path d="M30 4C44 16 50 40 47 66 45 84 38 98 34 108H26C22 98 15 84 13 66 10 40 16 16 30 4Z" fill="url(#g-steel)" stroke="#6B757E" stroke-width="0.8"/>
+              <path d="M30 6c-3 30-3 64-1 100" stroke="#fff" stroke-opacity="0.65" stroke-width="1.4" fill="none"/>
+              <g id="knifePaint" opacity="0"><path d="M30 4C44 16 50 40 47 62c-4 8-7-3-11 5-3 7-6 0-9-3-4-4-8 8-14-2C10 40 16 16 30 4Z"/><path d="M30 4C44 16 50 40 47 62c-4 8-7-3-11 5-3 7-6 0-9-3-4-4-8 8-14-2C10 40 16 16 30 4Z" style="fill:url(#g-wet)"/></g>
+              <path d="M26.5 107h7l1 14c.4 5 1.5 8 1.5 12H24c0-4 1.1-7 1.5-12Z" fill="url(#g-neck)"/>
+              <rect x="22" y="131" width="16" height="15" rx="2.5" fill="url(#g-brass)"/>
+              <path d="M22.5 146h15c2 18 5 34 4.5 58-.3 20-2 36-4 44-1.5 6-14.5 6-16 0-2-8-3.7-24-4-44-.5-24 2.5-40 4.5-58Z" fill="url(#g-wood)"/>
+              <path d="M27 154c-2 22-3 50-1 84" stroke="#FFD9B8" stroke-opacity="0.45" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+              <circle cx="30" cy="238" r="2.6" fill="#2A0F06"/>
             </svg>
           </div>
         </div>
@@ -53,12 +80,12 @@
           <div class="paints" id="paints" role="group" aria-label="Paints"></div>
           <div class="meter" id="meter" role="progressbar" aria-label="How well it's stirred" aria-valuemin="0" aria-valuemax="100"><i></i><span id="meterText"></span></div>
           <div class="tools">
-            <button class="plain" id="undo">↩ Undo</button>
-            <button class="plain" id="auto">🌀 Stir for me</button>
-            <button class="plain" id="half">Toss half</button>
-            <button class="plain" id="clear">Start over</button>
+            <button class="plain" id="undo"><svg class="icon" aria-hidden="true"><use href="#i-undo"/></svg>Undo</button>
+            <button class="plain" id="auto"><svg class="icon" aria-hidden="true"><use href="#i-stir"/></svg>Stir for me</button>
+            <button class="plain" id="half"><svg class="icon" aria-hidden="true"><use href="#i-half"/></svg>Toss half</button>
+            <button class="plain" id="clear"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>Start over</button>
           </div>
-          <button class="go" id="done">Done!</button>
+          <button class="go" id="done"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg>Done!</button>
         </div>
       </div>
 
@@ -84,7 +111,7 @@
     <!-- Swatch Book. -->
     <section id="book" class="screen mode" hidden>
       <header class="bar">
-        <button class="plain" data-home><span aria-hidden="true">←</span> Back</button>
+        <button class="plain" data-home><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>Back</button>
         <h2>Swatch Book</h2>
         <span class="bar-end"></span>
       </header>
@@ -101,6 +128,7 @@
   <script src="kinwall.js"></script>
   <script src="color.js"></script>
   <script src="board.js"></script>
+  <script src="paint.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
