@@ -2,7 +2,7 @@
 
 A Kinwall activity about mixing paint, ages 5 and up. Everything is saved for each person.
 
-- **Match It:** a color is shown; drop paints on the board, stir them together and see how close you got. Twelve levels, from two paints to matching from memory. After a try it says what's off ("The target is lighter and more yellow") and can show the recipe.
+- **Match It:** a color is shown; drop at least two paints on the board, stir until they're blended, and tap Done: your color flies in beside the target with how close you got. Add more, try again or go on to the next. Twelve levels, from two paints to matching from memory. After a try it says what's off ("The target is lighter and more yellow") and can show the recipe.
 - **Today's Color:** one color a day, the same for everyone, with the family's best scores side by side.
 - **Free Mix:** mix anything, name it and save it.
 - **Swatch Book:** up to 80 colors with their recipes, each ready to mix again.
@@ -13,7 +13,7 @@ Match It moves up a level after three matches in a row and eases off after three
 the player can also pick a level. There's no sound, so music in Kinwall keeps playing.
 
 - `color.js`: the paints, how they mix (Kubelka-Munk, so yellow and blue make green), the score, names and levels.
-- `board.js`: the wet paint. Stirring moves paint but never makes or loses any.
+- `board.js`: the wet paint. The blade drags it along in one piece and blends it slowly (`HOLD`, `BLEND` and `PILE` set the feel). Stirring never makes or loses any.
 - `paint.js`: how the paint looks: thick, wet and lit from the upper left (WebGL, with a simpler look where there's none).
 - `app.js`: the screens. `kinwall.js`: Kinwall's SDK, unchanged.
 - Tests: `node --test test/logic.test.js`.

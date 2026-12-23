@@ -92,8 +92,7 @@
     $('say').textContent = { match: level.about, daily: 'Everyone gets this same color today. Try as often as you like.', free: 'Mix anything you like, then save it.', again: 'Can you make it without looking at the recipe?' }[kind]
     paintLevel()
     $('target').hidden = !round.target
-    $('result').hidden = true
-    sheet(false)
+    judged(false)
     if (round.target) {
       $('targetName').textContent = round.target.name || C.nameOf(round.target.rgb)
       $('targetSwatch').style.background = C.css(round.target.rgb)
@@ -118,7 +117,7 @@
   }
   function coverIn(ms) { coverTimer = setTimeout(function () { cover(true); $('say').textContent = 'Now mix it from memory.' }, ms) }
   tap($('peek'), function () { cover(false); coverIn(2000) })
-  function paintBest() { $('targetBest').textContent = round.best ? 'Your best: ' + round.best + '%' : '' }
+  function paintBest() { $('targetBest').textContent = round.best ? 'Your best: ' + round.best + '%' : 'No tries yet' }
 
   function paintLevel() {
     var box = $('level')
@@ -154,22 +153,23 @@
       off(list[i], busy || total + 1 > MAX_DROPS)
     }
     $('boardTip').hidden = total > 0
-    off($('undo'), busy || !undo.length); off($('clear'), busy || !total); off($('auto'), busy || !total || mixed)
+    off($('undo'), busy || !undo.length); off($('clear'), busy || !total); off($('auto'), busy || board.kinds() < 2 || mixed)
     off($('half'), busy || !mixed || total < 0.5); off($('done'), busy || !mixed)
+    $('done').classList.toggle('ready', mixed && !busy)
     paintMeter()
   }
   function paintMeter(e) {
-    var total = board.total(), v = mixed ? 1 : total ? Math.min(0.99, (e === undefined ? board.evenness() : e) / READY) : 0
+    var total = board.total(), one = board.kinds() < 2, v = mixed ? 1 : !one ? Math.min(0.99, (e === undefined ? board.evenness() : e) / READY) : 0
     $('meter').firstChild.style.width = v * 100 + '%'
     $('meter').className = 'meter' + (mixed ? ' full' : '')
     $('meter').setAttribute('aria-valuenow', Math.round(v * 100))
-    $('meterText').textContent = !total ? 'Add some paint' : mixed ? 'All mixed!' : 'Drag to stir it together'
+    $('meterText').textContent = !total ? 'Add some paint' : one ? 'Add another color to mix' : mixed ? (round && round.target ? 'All mixed! Tap Done to see your match' : 'All mixed!') : 'Drag to stir it together'
   }
   function remember() { undo.push(board.snapshot()); undo[undo.length - 1].mixed = mixed; if (undo.length > UNDOS) undo.shift() }
   function add(p) {
     remember()
     board.drop(p, Math.round(board.total()))
-    mixed = board.evenness() > 0.999
+    mixed = false // stir the new drop in, even if it's a color that's already there
     if (board.total() + 1 > MAX_DROPS) $('say').textContent = 'The board is full. Stir it, then toss half to make room.'
     changed()
   }
@@ -218,10 +218,10 @@
   $('board').addEventListener('pointercancel', lift)
 
   function checkMixed() {
-    if (mixed || busy || !board.total()) return
+    if (mixed || busy || board.kinds() < 2) return
     var e = board.evenness()
     paintMeter(e)
-    if (e >= READY) blend(12)
+    if (e >= READY) blend(40)
   }
   /** The last streaks melt away over a few frames. */
   function blend(n) {
@@ -229,7 +229,7 @@
     var mine = round
     ;(function next() {
       if (round !== mine) return
-      board.settle(n > 1 ? 0.3 : 1)
+      board.settle(n > 1 ? 0.1 : 1)
       if (--n > 0) return requestAnimationFrame(next)
       busy = false; mixed = true; changed()
     })()
@@ -238,15 +238,15 @@
     remember()
     if (still) { board.gather(); mixed = true; changed(); return }
     busy = true; last = null; changed()
-    var n = 0, turns = 96, mine = round, reach = Math.min(78, 14 + 17 * Math.sqrt(board.total())), wide = Math.sqrt(board.w / board.h)
+    var n = 0, turns = 150, mine = round, reach = Math.min(78, 14 + 17 * Math.sqrt(board.total())), wide = Math.sqrt(board.w / board.h)
     ;(function next() {
       if (round !== mine) return
-      var t = n / turns, a = t * Math.PI * 2 * 4, r = reach * (1 - 0.75 * t)
+      var t = n / turns, a = t * Math.PI * 2 * 6, r = reach * (1 - 0.75 * t)
       stirTo(board.w / 2 + Math.cos(a) * r * wide, board.h / 2 + Math.sin(a) * r / wide)
-      if (t > 0.4) board.settle(0.06)
+      if (t > 0.5) board.settle(0.03)
       if (n % 8 === 0) paintMeter()
       if (++n < turns) return requestAnimationFrame(next)
-      last = null; parkKnife(); blend(12)
+      last = null; parkKnife(); blend(24)
     })()
   })
   var ease = 1, ticks = 0, since = 0
@@ -286,23 +286,31 @@
   if (window.ResizeObserver) new ResizeObserver(fit).observe($('boardRoom'))
 
   // ---------- How it went ----------
-  /** While the result is up, nothing behind it can be tapped or tabbed to. */
-  function sheet(up) { document.querySelector('.lab').inert = up; $('level').inert = up }
+  /** Show or put away the result. While it's up, only its own buttons can be tapped or tabbed to. */
+  function judged(yes) {
+    $('mix').classList.toggle('judged', yes)
+    ;['board', 'paints', 'meter', 'level', 'target'].forEach(function (id) { $(id).inert = yes })
+    ;['result', 'resTools', 'resNext'].forEach(function (id) { $(id).hidden = !yes })
+    ;['tools', 'done'].forEach(function (id) { $(id).hidden = yes })
+    $('fly').hidden = true
+  }
   tap($('done'), function () {
-    var mine = C.mix(board.amounts), free = !round.target
+    var mine = C.mix(board.amounts), free = !round.target, now = round
     clearTimeout(coverTimer)
-    $('resMine').style.background = C.css(mine)
     $('resMine').className = free ? 'alone' : ''
-    $('resMine').firstChild.hidden = free
-    $('resTarget').hidden = free
-    $('resStars').hidden = free
+    $('resTarget').hidden = $('resNames').hidden = $('resStars').hidden = free
     $('nameIt').hidden = !free
     $('resFamily').hidden = true
     $('resRecipe').hidden = !free
+    $('resRetry').hidden = free
     $('resKeep').hidden = false
     $('resShow').hidden = free || round.kind === 'daily'
     $('resNext').textContent = free ? 'Save it' : round.kind === 'match' ? 'Next color' : 'All done'
+    $('result').className = 'result'
+    judged(true)
+    $('result').scrollTop = 0
     if (free) {
+      $('resMine').style.background = C.css(mine)
       $('resTitle').textContent = 'You made a color!'; $('resTitle').removeAttribute('aria-label')
       $('resSay').textContent = ''
       $('swatchName').value = C.nameOf(mine)
@@ -310,7 +318,8 @@
     } else {
       var pct = C.score(mine, round.target.rgb), s = C.stars(pct), diff = C.difference(mine, round.target.rgb)
       $('resTarget').style.background = C.css(round.target.rgb)
-      countUp(pct)
+      $('resTargetName').textContent = $('targetName').textContent
+      $('resMineName').textContent = C.nameOf(mine)
       $('resStars').innerHTML = [1, 2, 3].map(function (n) { return '<span class="' + (n <= s ? 'on' : '') + '">' + icon('star') + '</span>' }).join('')
       $('resStars').setAttribute('aria-label', s + ' of 3 stars')
       $('resSay').textContent = (pct === 100 ? 'Perfect! You got it exactly.' : s === 3 ? 'Wow, you can hardly tell them apart!' : s === 2 ? 'Great match!' : s === 1 ? 'Close, but you can see the difference.' : pct >= 40 ? 'Getting there!' : 'Good start!') + (pct < 100 && diff ? ' The target is ' + (s === 3 ? 'just a touch ' : '') + diff + '.' : '')
@@ -318,28 +327,49 @@
       paintBest()
       if (round.kind === 'daily') family(pct)
       if (pct >= C.MATCH && round.kind === 'match') keep(C.nameOf(mine), board.amounts, true)
+      $('resMine').style.background = still ? C.css(mine) : ''
+      $('resTitle').textContent = still ? pct + '% match' : ''
+      $('resTitle').setAttribute('aria-label', pct + '% match')
+      if (!still) {
+        $('result').classList.add('wait')
+        flyIn(C.css(mine), function () {
+          if (round !== now || !$('mix').classList.contains('judged')) return
+          $('resMine').style.background = C.css(mine)
+          $('result').className = 'result play' + (pct === 100 ? ' perfect' : '')
+          countUp(pct)
+        })
+      }
     }
-    $('result').className = 'result' + (still ? '' : ' play') + (!free && pct === 100 ? ' perfect' : '')
-    $('result').hidden = false
-    sheet(true)
-    $('result').scrollTop = 0
-    $('resTitle').focus()
+    $('resTitle').focus({ preventScroll: true })
   })
+  /** Your color lifts off the board and lands beside the target. */
+  function flyIn(color, landed) {
+    var f = $('fly'), lab = document.querySelector('.lab').getBoundingClientRect(), a = $('board').getBoundingClientRect(), b = $('resMine').getBoundingClientRect(), t0 = 0
+    var x0 = a.left + a.width / 2 - lab.left, y0 = a.top + a.height / 2 - lab.top, x1 = b.left + b.width / 2 - lab.left, y1 = b.top + b.height / 2 - lab.top
+    f.style.background = color; f.style.opacity = 0; f.hidden = false
+    requestAnimationFrame(function next(now) {
+      t0 = t0 || now
+      var k = Math.min(1, (now - t0) / 650), e = k * k * (3 - 2 * k), size = k < 0.25 ? 0.4 + 2.4 * k : 1 - 0.3 * (k - 0.25)
+      f.style.opacity = 1
+      f.style.transform = 'translate(' + (x0 + (x1 - x0) * e - 45) + 'px,' + (y0 + (y1 - y0) * e - 45 - 40 * Math.sin(Math.PI * e)) + 'px) scale(' + size + ')'
+      if (f.hidden) return
+      if (k < 1) return requestAnimationFrame(next)
+      f.hidden = true; landed()
+    })
+  }
   /** The score, counting up to where it lands. */
   function countUp(pct) {
     var t0 = 0, mine = round, title = $('resTitle')
-    title.textContent = pct + '% match'
-    if (still) return
-    title.setAttribute('aria-label', pct + '% match')
     requestAnimationFrame(function next(now) {
       t0 = t0 || now
       var k = Math.min(1, (now - t0) / 700)
-      if (round !== mine || !round.target) return
+      if (round !== mine || !$('mix').classList.contains('judged')) return
       title.textContent = Math.round(pct * (1 - Math.pow(1 - k, 3))) + '% match'
       if (k < 1) requestAnimationFrame(next)
     })
   }
-  tap($('resKeep'), function () { $('result').hidden = true; sheet(false); if (round.memory) cover(true) })
+  tap($('resKeep'), function () { judged(false); if (round.memory) cover(true) })
+  tap($('resRetry'), function () { board.clear(); undo = []; mixed = false; $('knifePaint').style.opacity = 0; judged(false); if (round.memory) cover(true); fit(); changed() })
   tap($('resShow'), function () {
     paintRecipe($('resRecipe'), round.target.amounts)
     $('resRecipe').hidden = false; $('resShow').hidden = true; $('resKeep').hidden = true
