@@ -47,9 +47,9 @@ button[aria-disabled="true"], button:disabled { opacity: 0.45; cursor: default; 
 .bar { display: flex; align-items: center; gap: 10px; flex: none; }
 .bar h2 { flex: 1; min-width: 0; text-align: center; }
 .bar-end { width: 96px; flex: none; }
-.level { display: flex; align-items: center; gap: 4px; font-weight: 800; flex: none; min-width: 96px; }
-.level button { width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border: 1px solid var(--kw-border); box-shadow: 0 2px 0 var(--kw-border); border-radius: 14px; background: var(--kw-card); color: var(--kw-text); }
-.level b { min-width: 4.6em; text-align: center; }
+.level { display: flex; flex: none; padding: 3px; border-radius: 16px; background: var(--kw-card); box-shadow: 0 0 0 1px var(--kw-border); }
+.level button { min-height: 44px; padding: 4px 13px; border: none; border-radius: 13px; background: none; color: var(--kw-text); }
+.level button[aria-pressed="true"] { background: var(--kw-accent); color: var(--kw-accent-ink); }
 .say { min-height: 1.4em; text-align: center; font-weight: 700; color: var(--kw-dim); flex: none; }
 .tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; flex: none; }
 .lab { position: relative; flex: 1; min-height: 0; display: grid; gap: 12px; grid-template: "target" auto "board" minmax(0, 1fr) "shelf" auto / minmax(0, 1fr); }
@@ -125,7 +125,9 @@ button[aria-disabled="true"], button:disabled { opacity: 0.45; cursor: default; 
 @media (min-aspect-ratio: 11/10) {
   .lab { grid-template: "board target" auto "board shelf" minmax(0, 1fr) / minmax(0, 1fr) clamp(330px, 32vw, 460px); }
   .shelf { justify-content: space-evenly; min-height: 0; overflow-y: auto; padding-top: 6px; }
-  .paints { gap: 8px 4px; }
+  /* Nine paints sit in rows of five and four. */
+  .paints { gap: 8px 4px; } .paint { width: calc((100% - 16px) / 5); max-width: 76px; }
+  .paint .blob { width: 100%; height: auto; aspect-ratio: 1; }
   .result { grid-column: 2; grid-row: 1; box-shadow: var(--lift); }
   .judged .target, .judged .paints, .judged .meter { display: none; }
 }
@@ -133,7 +135,7 @@ button[aria-disabled="true"], button:disabled { opacity: 0.45; cursor: default; 
   .target { flex-direction: column; }
   .target .swatch { flex: none; height: 24vh; }
   .target-text { align-items: center; text-align: center; }
-  .paint { width: 98px; font-size: 0.95em; } .paint .blob { width: 96px; height: 96px; margin: -6px auto; }
+  .paint { max-width: 98px; font-size: 0.9em; }
   .say { font-size: 1.15em; }
 }
 /* Short screens (a phone on its side). */
@@ -150,8 +152,8 @@ button[aria-disabled="true"], button:disabled { opacity: 0.45; cursor: default; 
   .target .swatch { min-height: 60px; }
   .target-text strong { font-size: 1.1em; }
   .shelf { gap: 5px; justify-content: flex-start; }
-  .paints { gap: 4px; padding-top: 5px; }
-  .paint { width: 43px; font-size: 0.54em; } .paint .blob { width: 44px; height: 44px; } .paint b { top: -5px; right: -3px; min-width: 0; }
+  .paints { gap: 4px 12px; padding: 5px 20px 0; }
+  .paint { max-width: 46px; font-size: 0.56em; } .paint b { top: -5px; right: -3px; min-width: 0; }
   .meter { height: 22px; flex: none; }
   .tools { gap: 5px; }
   .result { gap: 3px; padding: 7px 7px 8px; } .result h2 { font-size: 1.6em; } .stars { font-size: 1.3em; } .prompt { font-size: 0.9em; }
@@ -166,12 +168,12 @@ button[aria-disabled="true"], button:disabled { opacity: 0.45; cursor: default; 
 @media (max-width: 520px) and (max-aspect-ratio: 11/10) {
   .lab { gap: 8px; } .shelf { gap: 8px; }
   .target .swatch { min-height: 84px; }
-  .paints { gap: 4px 2px; } .paint { width: 48px; font-size: 0.62em; } .paint .blob { width: 52px; height: 52px; } .paint b { right: -2px; min-width: 0; }
+  .paints { gap: 4px 12px; padding: 0 8px; } .paint { width: calc((100% - 48px) / 5); max-width: 58px; font-size: 0.68em; } .paint .blob { width: 54px; height: 54px; } .paint b { right: -2px; min-width: 0; }
   .shelf .tools { display: grid; grid-template-columns: repeat(4, auto); gap: 5px; }
   .shelf .plain { padding: 4px 4px; font-size: 0.74em; }
   .bar h2 { font-size: 1.1em; white-space: nowrap; }
   .result .prompt { font-size: 1em; }
-  .level { min-width: 0; } .level b { min-width: 0; }
+  .level button { padding: 4px 8px; font-size: 0.8em; } #mix .bar { flex-wrap: wrap; } #mix .bar h2 { text-align: right; padding-right: 6px; } #mix .level { order: 3; flex: 1 0 100%; } #mix .level button { flex: 1; min-height: 40px; }
 }
 /* However little room there is, Done stays in reach. */
 .shelf .go { position: sticky; bottom: 0; }

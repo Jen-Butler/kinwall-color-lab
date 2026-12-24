@@ -1,4 +1,4 @@
-// color.js: the paints, how they mix, the score and the levels. No page here, so it can be tested
+// color.js: the paints, how they mix, the score and the colors to match. No page here, so it can be tested
 // (node --test test/logic.test.js).
 //
 // Paints don't mix like light: yellow and blue make green because each paint soaks up part of the
@@ -21,8 +21,11 @@
     { id: 'black', name: 'Black', strength: 0.3, r: function () { return 0.03 } },
     { id: 'pink', name: 'Hot pink', strength: 0.55, r: function (x) { return 0.05 + 0.5 * bump(x, 430, 38) + 0.85 * step(x, 603, 11) } },
     { id: 'teal', name: 'Turquoise', strength: 0.6, r: function (x) { return 0.04 + 0.68 * bump(x, 492, 40) } },
+    { id: 'ochre', name: 'Ochre', strength: 0.8, r: function (x) { return 0.05 + 0.27 * step(x, 525, 14) + 0.36 * step(x, 583, 14) } },
+    { id: 'violet', name: 'Violet', strength: 0.5, r: function (x) { return 0.03 + 0.55 * bump(x, 430, 30) + 0.22 * step(x, 640, 14) } },
   ]
-  var N = PAINTS.length
+  var N = PAINTS.length // add new paints at the end: saved colors keep their amounts in this order
+  var SHELF = [0, 7, 1, 5, 8, 2, 6, 3, 4] // the order they're shown in
 
   function gauss(x, a, m, s1, s2) { var t = (x - m) / (x < m ? s1 : s2); return a * Math.exp(-t * t / 2) }
   // How the eye sees each band (Wyman, Sloan and Shirley's fit), as red, green and blue light.
@@ -111,9 +114,10 @@
   /** 100 only for the very same color. A difference of 1 scores about 95, 3 about 83, 5 about 72, 10 about 48. */
   function score(mine, target) {
     if (mine[0] === target[0] && mine[1] === target[1] && mine[2] === target[2]) return 100
-    return Math.min(99, Math.max(1, Math.round(100 * Math.exp(-Math.pow(ciede2000(cielab(mine), cielab(target)) / 13, 1.15)))))
+    return percent(cielab(mine), cielab(target))
   }
-  var MATCH = 85, FAR = 50 // a match (counts toward the next level), and far off (counts toward an easier one)
+  function percent(p, q) { return Math.min(99, Math.max(1, Math.round(100 * Math.exp(-Math.pow(ciede2000(p, q) / 13, 1.15))))) }
+  var MATCH = 85 // counts as a match
   function stars(pct) { return pct >= 95 ? 3 : pct >= MATCH ? 2 : pct >= 70 ? 1 : 0 }
 
   /** What the target has that this mix doesn't, in words: 'lighter and more yellow', or ''. */
@@ -126,56 +130,67 @@
   }
 
   // ---------- Names ----------
-  var NAMES = ('Snow F7F5F2|Cream F6EBC8|Butter F5DF8A|Lemon F6DC32|Sunflower F2BE22|Honey DE9C26|Mustard B98F1E|Olive 77752A|Lime B3CC35|Spring green 86BF52|Leaf green 4E9440|Forest green 28592F|Pine 1D4038|Mint B4E3C6|Sea green 55B08E|Jade 23876A|Turquoise 27B5AE|Teal 187880|Deep sea 134C5C|Ice blue D3E9F1|Sky blue 8DC4EA|Cornflower 6C92DC|Blueberry 3D56A6|Royal blue 2343B4|Navy 1B2750|Lavender C0B2E4|Lilac D2AEDB|Violet 7850B0|Grape 58307A|Plum 63264F|Midnight 26213F|Orchid C968AE|Magenta C42583|Raspberry A71F52|Rose E2738F|Bubblegum F1A2C2|Blush F6D3D6|Peach F8C49C|Coral EE7A62|Salmon E99683|Orange EA7A21|Pumpkin D35B1C|Tomato D83A29|Cherry B21E2B|Maroon 64202A|Brick 98422D|Rust A6521E|Caramel BB7C41|Cocoa 71472E|Chocolate 452B20|Sand DBC59C|Khaki A89C68|Moss 5C6330|Stone B2ABA0|Dove gray CECCCB|Gray 8B8B8C|Slate 58626F|Charcoal 38393C|Ink 18181B|Mauve 93708A|Sage 95AB8B|Dusty purple 6B5B80|Eggplant 46304F|Burgundy 73334B|Denim 48628A|Storm blue 53687C|Steel blue 33465C|Seafoam 5C9088|Bronze 8A7350|Emerald 14995F|Bright green 23C464|Ocean 1977B8|Periwinkle 7A78CC|Watermelon EC5570|Mahogany 57383A|Mulberry 85456B').split('|').map(function (s) {
+  var NAMES = ('Snow F7F5F2|Green 40835A|Cream F6EBC8|Butter F5DF8A|Lemon F6DC32|Sunflower F2BE22|Honey DE9C26|Mustard B98F1E|Olive 77752A|Lime B3CC35|Spring green 86BF52|Leaf green 4E9440|Forest green 28592F|Pine 1D4038|Mint B4E3C6|Sea green 55B08E|Jade 3DA585|Turquoise 27B5AE|Teal 187880|Deep sea 134C5C|Ice blue D3E9F1|Sky blue 8DC4EA|Cornflower 6C92DC|Blueberry 3D56A6|Royal blue 2343B4|Navy 1B2750|Lavender C0B2E4|Lilac D2AEDB|Violet 7850B0|Grape 58307A|Plum 63264F|Midnight 26213F|Orchid C968AE|Magenta C42583|Raspberry A71F52|Rose E2738F|Bubblegum F1A2C2|Blush F6D3D6|Peach F8C49C|Coral EE7A62|Salmon E99683|Orange EA7A21|Pumpkin D35B1C|Tomato D83A29|Cherry B21E2B|Maroon 64202A|Brick 98422D|Rust A6521E|Caramel BB7C41|Cocoa 71472E|Chocolate 452B20|Sand DBC59C|Khaki A89C68|Moss 5C6330|Stone B2ABA0|Dove gray CECCCB|Gray 8B8B8C|Slate 58626F|Charcoal 38393C|Ink 18181B|Mauve 93708A|Sage 95AB8B|Dusty purple 6B5B80|Eggplant 46304F|Burgundy 73334B|Denim 48628A|Storm blue 53687C|Steel blue 33465C|Seafoam 5C9088|Bronze 8A7350|Emerald 14995F|Bright green 23C464|Ocean 1977B8|Periwinkle 7A78CC|Watermelon EC5570|Mahogany 57383A|Mulberry 85456B|Olive green 6B7352|Mocha 806560|Dusty rose B07C84|Terracotta BE6A4C|Pink F07C8C|Amber E39424|Tan B8956F|Old gold A08A3C|Fern 6E9A5A|Dusty teal 4F7F80|Wine 7E3346|Heather A58DB5|Clay A06A58|Pistachio B5CB8A|Apricot F2B478|Dusty blue 7896AA').split('|').map(function (s) {
     var hex = s.slice(-6)
     return { name: s.slice(0, -7), rgb: [0, 2, 4].map(function (i) { return parseInt(hex.substr(i, 2), 16) }) }
   })
-  /** The nearest name. Being the right hue matters more than being as light. */
+  /** The nearest name to the eye. */
   function nameOf(rgb) {
-    var best = NAMES[0], far = 9
-    NAMES.forEach(function (n) { var a = lab(rgb), b = lab(n.rgb), d = Math.abs(a[0] - b[0]) + 2.5 * Math.sqrt(Math.pow(a[1] - b[1], 2) + Math.pow(a[2] - b[2], 2)); if (d < far) { far = d; best = n } })
+    var best = NAMES[0], far = Infinity, look = cielab(rgb)
+    NAMES.forEach(function (n) { var d = ciede2000(cielab(n.rgb), look); if (d < far) { far = d; best = n } })
     return best.name
   }
 
-  // ---------- Levels ----------
-  // paints: what's on the shelf. drops and kinds: how many drops, of how many paints, make the target.
-  // must: at least one of these is in it (what the level is about).
-  var Y = 0, R = 1, B = 2, W = 3, K = 4, P = 5, T = 6
-  var LEVELS = [
-    { about: 'Two paints, one drop each', paints: [Y, R, B], drops: [2, 2], kinds: [2, 2] },
-    { about: 'More of one than the other', paints: [Y, R, B], drops: [3, 4], kinds: [2, 2] },
-    { about: 'White makes it lighter', paints: [Y, R, B, W], drops: [2, 4], kinds: [2, 2], must: [W] },
-    { about: 'Pastels from three paints', paints: [Y, R, B, W], drops: [3, 4], kinds: [3, 3], must: [W] },
-    { about: 'Black makes it darker', paints: [Y, R, B, W, K], drops: [2, 4], kinds: [2, 3], must: [K] },
-    { about: 'Browns: all three at once', paints: [Y, R, B, W], drops: [4, 5], kinds: [3, 4], must: [Y], all: [Y, R, B] },
-    { about: 'Hot pink and turquoise', paints: [Y, B, W, P, T], drops: [2, 4], kinds: [2, 3], must: [P, T] },
-    { about: 'Every paint on the shelf', paints: [Y, R, B, W, K, P, T], drops: [3, 4], kinds: [2, 3] },
-    { about: 'Three paints, more drops', paints: [Y, R, B, W, K, P, T], drops: [5, 6], kinds: [3, 3] },
-    { about: 'Four paints', paints: [Y, R, B, W, K, P, T], drops: [5, 7], kinds: [4, 4] },
-    { about: 'Expert mixes', paints: [Y, R, B, W, K, P, T], drops: [7, 9], kinds: [3, 5] },
-    { about: 'From memory', paints: [Y, R, B, W, K, P, T], drops: [4, 5], kinds: [2, 3], memory: true },
+  // ---------- What to match ----------
+  // Every color is made from paints on the shelf: four to six of them, up to 10 drops in all, and
+  // never one that two paints can match. drops and kinds: how many drops, of how many paints.
+  var Y = 0, R = 1, B = 2, W = 3, MAX_DROPS = 10
+  var MODES = [
+    { id: 'warm', name: 'Warm-up', about: 'Two or three paints, for little ones', warm: true, paints: [Y, R, B, W], drops: [2, 5], kinds: [2, 3] },
+    { id: 'match', name: 'Match', about: 'Any paints, up to 10 drops', paints: SHELF, drops: [5, MAX_DROPS], kinds: [4, 6] },
+    { id: 'memory', name: 'Memory', about: 'The color hides while you mix', paints: SHELF, drops: [5, MAX_DROPS], kinds: [4, 5], memory: true },
   ]
-  var DAILY = { paints: [Y, R, B, W, K, P, T], drops: [4, 6], kinds: [3, 3] }
+  var DAILY = MODES[1]
 
   function between(rand, a, b) { return a + Math.floor(rand() * (b - a + 1)) }
   function gcd(a, b) { return b ? gcd(b, a % b) : a }
-  /** A mix this shelf can make: { amounts, rgb }. avoid: colors not to land near (the last few). */
-  function makeTarget(level, rand, avoid) {
-    var got = null
-    for (var tries = 0; tries < 400; tries++) {
-      var kinds = between(rand, level.kinds[0], level.kinds[1]), drops = Math.max(kinds, between(rand, level.drops[0], level.drops[1]))
-      var shelf = level.paints.slice(), picked = (level.all || []).slice(), amounts = PAINTS.map(function () { return 0 }), i
-      while (picked.length < kinds) { var c = shelf.splice(Math.floor(rand() * shelf.length), 1)[0]; if (picked.indexOf(c) < 0) picked.push(c) }
-      if (level.must && !level.must.some(function (m) { return picked.indexOf(m) >= 0 })) continue
+  // Every color two paints can make in up to 10 drops. A target that one of these matches is too easy.
+  var pairs = null
+  function twoPaintsDo(rgb) {
+    if (!pairs) {
+      pairs = []
+      for (var i = 0; i < N; i++) for (var j = i + 1; j < N; j++) for (var a = 1; a < MAX_DROPS; a++) for (var b = 1; a + b <= MAX_DROPS; b++) if (gcd(a, b) === 1) pairs.push(cielab(mix(PAINTS.map(function (p, n) { return n === i ? a : n === j ? b : 0 }))))
+    }
+    var look = cielab(rgb)
+    return pairs.some(function (p) { return Math.abs(p[0] - look[0]) < 6 && Math.abs(p[1] - look[1]) < 15 && Math.abs(p[2] - look[2]) < 15 && percent(p, look) >= MATCH })
+  }
+  /** Which family of colors it belongs to: 0 to 5 around the wheel from red, or 6 for grays. */
+  function family(rgb) {
+    var c = cielab(rgb)
+    return Math.hypot(c[1], c[2]) < 10 ? 6 : Math.floor(((Math.atan2(c[2], c[1]) / Math.PI * 180 + 360 + 15) % 360) / 60)
+  }
+  /** A mix this shelf can make: { amounts, rgb }. avoid: the last few colors, newest first. */
+  function makeTarget(mode, rand, avoid) {
+    var got = null, light = rand()
+    light = light < 0.12 ? [30, 45] : light < 0.4 ? [45, 60] : light < 0.8 ? [60, 75] : [75, 95] // mostly light and clear, since many paints together turn to mud
+    for (var tries = 0; tries < 3000; tries++) {
+      var kinds = between(rand, mode.kinds[0], mode.kinds[1]), drops = Math.max(kinds, between(rand, mode.drops[0], mode.drops[1]))
+      var shelf = mode.paints.slice(), picked = [], amounts = PAINTS.map(function () { return 0 }), i
+      while (picked.length < kinds) picked.push(shelf.splice(Math.floor(rand() * shelf.length), 1)[0])
       picked.forEach(function (p) { amounts[p] = 1 })
       for (i = picked.length; i < drops; i++) amounts[picked[Math.floor(rand() * picked.length)]]++
-      var g = amounts.reduce(gcd)
-      if (g > 1) continue // the same color as a smaller mix
-      var rgb = mix(amounts)
+      if (amounts.reduce(gcd) > 1) continue // the same color as a smaller mix
+      var rgb = mix(amounts), look = cielab(rgb)
+      if (look[0] < 25) continue // too dark to tell apart
+      if (PAINTS.some(function (p, n) { return score(mix(only(n)), rgb) >= 70 })) continue // nearly a paint as it comes
+      if (!mode.warm && twoPaintsDo(rgb)) continue
       got = { amounts: amounts, rgb: rgb }
-      if (lab(rgb)[0] < 0.3) continue // too dark to tell apart
-      if (PAINTS.some(function (p, n) { return distance(mix(only(n)), rgb) < 0.07 })) continue // a paint as it comes
-      if ((avoid || []).some(function (a) { return distance(a, rgb) < 0.05 })) continue
+      if ((avoid || []).slice(0, mode.warm ? 3 : 12).some(function (a) { return score(a, rgb) >= 70 })) continue
+      if (mode.warm) return got
+      // The nicest picks: this round's lightness, not muddy, and a different family from last time.
+      if (tries < 1500 && (look[0] < light[0] || look[0] >= light[1])) continue
+      if (tries < 2200 && family(rgb) === 6) continue
+      if (tries < 2600 && avoid && avoid[0] && family(avoid[0]) === family(rgb)) continue
       return got
     }
     return got
@@ -196,16 +211,7 @@
   function dayKey(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2) }
   function daily(day) { return makeTarget(DAILY, seeded('color-lab ' + day)) }
 
-  /** Three good ones in a row go up a level; three far off in a row ease down. */
-  function levelAfter(state, pct) {
-    var s = { level: state.level, up: state.up || 0, down: state.down || 0 }
-    if (pct >= MATCH) { s.up++; s.down = 0 } else if (pct < FAR) { s.down++; s.up = 0 } else { s.up = 0; s.down = 0 }
-    if (s.up >= 3) { s.up = 0; if (s.level < LEVELS.length) s.level++ }
-    if (s.down >= 3) { s.down = 0; if (s.level > 1) s.level-- }
-    return s
-  }
-
-  var api = { PAINTS: PAINTS, LEVELS: LEVELS, DAILY: DAILY, mix: mix, mixInto: mixInto, css: css, lab: lab, distance: distance, cielab: cielab, ciede2000: ciede2000, score: score, stars: stars, MATCH: MATCH, difference: difference, nameOf: nameOf, makeTarget: makeTarget, seeded: seeded, dayKey: dayKey, daily: daily, levelAfter: levelAfter, only: only }
+  var api = { PAINTS: PAINTS, SHELF: SHELF, MAX_DROPS: MAX_DROPS, MODES: MODES, family: family, DAILY: DAILY, mix: mix, mixInto: mixInto, css: css, lab: lab, distance: distance, cielab: cielab, ciede2000: ciede2000, score: score, stars: stars, MATCH: MATCH, difference: difference, nameOf: nameOf, makeTarget: makeTarget, seeded: seeded, dayKey: dayKey, daily: daily, only: only }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else root.Color = api
 })(this)
