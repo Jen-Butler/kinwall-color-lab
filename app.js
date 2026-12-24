@@ -3,9 +3,9 @@
   'use strict'
   var C = window.Color, Board = window.Board, Paint = window.Paint
   var $ = function (id) { return document.getElementById(id) }
-  var MAX_DROPS = 16, MAX_SWATCHES = 80, UNDOS = 8, READY = 0.9 // stirred this well, it finishes blending by itself
+  var MAX_DROPS = C.MAX_DROPS, MAX_SWATCHES = 80, UNDOS = 8, READY = 0.9 // stirred this well, it finishes blending by itself
   var ctx = null, connected = false, screen = 'home', still = false
-  var progress = { level: 1, up: 0, down: 0 }, today = { day: '', best: 0 }, swatches = []
+  var progress = { mode: 1, tries: 0, sum: 0 }, today = { day: '', best: 0 }, swatches = []
   var ALL = C.DAILY.paints
 
   // ---------- Small helpers ----------
@@ -71,7 +71,7 @@
   function paintHome() {
     paintBanner()
     if (ctx && ctx.member) $('hello').textContent = 'Hi ' + ctx.member.name + '! What shall we mix?'
-    $('subMatch').textContent = 'Level ' + progress.level + ': ' + C.LEVELS[progress.level - 1].about.toLowerCase()
+    $('subMatch').textContent = progress.tries ? 'Your average: ' + Math.round(progress.sum / progress.tries) + '%' : 'Mix the color you see'
     $('subDaily').textContent = today.day === C.dayKey(new Date()) && today.best ? 'Your best today: ' + today.best + '%' : 'One color for the whole family'
     $('subBook').textContent = swatches.length ? swatches.length + (swatches.length === 1 ? ' color' : ' colors') + ' so far' : 'Your colors and how to make them'
   }
@@ -83,14 +83,14 @@
   var painter = new Paint.Painter($('paint'))
 
   function start(kind, swatch) {
-    var level = C.LEVELS[progress.level - 1], day = C.dayKey(new Date())
+    var mode = C.MODES[progress.mode], day = C.dayKey(new Date())
     round = { kind: kind, best: 0, target: null, paints: ALL, memory: false, scored: false, day: day }
-    if (kind === 'match') { round.target = C.makeTarget(level, Math.random, recent); round.paints = level.paints; round.memory = !!level.memory; recent = [round.target.rgb].concat(recent).slice(0, 2) }
+    if (kind === 'match') { round.target = C.makeTarget(mode, Math.random, recent); round.paints = mode.paints; round.memory = !!mode.memory; recent = [round.target.rgb].concat(recent).slice(0, 12) }
     if (kind === 'daily') { round.target = C.daily(day); if (today.day !== day) today = { day: day, best: 0 }; round.best = today.best }
     if (kind === 'again') round.target = { amounts: swatch.a, rgb: C.mix(swatch.a), name: swatch.n }
     $('mixTitle').textContent = { match: 'Match It', daily: "Today's Color", free: 'Free Mix', again: 'Mix it again' }[kind]
-    $('say').textContent = { match: level.about, daily: 'Everyone gets this same color today. Try as often as you like.', free: 'Mix anything you like, then save it.', again: 'Can you make it without looking at the recipe?' }[kind]
-    paintLevel()
+    $('say').textContent = { match: mode.about, daily: 'Everyone gets this same color today. Try as often as you like.', free: 'Mix anything you like, then save it.', again: 'Can you make it without looking at the recipe?' }[kind]
+    paintModes()
     $('target').hidden = !round.target
     judged(false)
     if (round.target) {
@@ -119,18 +119,18 @@
   tap($('peek'), function () { cover(false); coverIn(2000) })
   function paintBest() { $('targetBest').textContent = round.best ? 'Your best: ' + round.best + '%' : 'No tries yet' }
 
-  function paintLevel() {
+  function paintModes() {
     var box = $('level')
     box.textContent = ''
-    if (round.kind !== 'match') return
-    var down = document.createElement('button'), label = document.createElement('b'), up = document.createElement('button')
-    down.innerHTML = icon('left'); down.setAttribute('aria-label', 'Easier level')
-    up.innerHTML = icon('right'); up.setAttribute('aria-label', 'Harder level')
-    label.textContent = 'Level ' + progress.level
-    down.disabled = progress.level <= 1; up.disabled = progress.level >= C.LEVELS.length
-    var go = function (by) { round.scored = true; progress = { level: progress.level + by, up: 0, down: 0 }; save('progress', progress); start('match') }
-    down.onclick = function () { go(-1) }; up.onclick = function () { go(1) }
-    box.appendChild(down); box.appendChild(label); box.appendChild(up)
+    box.hidden = round.kind !== 'match'
+    if (box.hidden) return
+    C.MODES.forEach(function (m, i) {
+      var b = document.createElement('button')
+      b.textContent = m.name
+      b.setAttribute('aria-pressed', i === progress.mode ? 'true' : 'false')
+      b.onclick = function () { if (i === progress.mode) return; progress.mode = i; save('progress', progress); start('match') }
+      box.appendChild(b)
+    })
   }
 
   function paintShelf() {
@@ -170,7 +170,7 @@
     remember()
     board.drop(p, Math.round(board.total()))
     mixed = false // stir the new drop in, even if it's a color that's already there
-    if (board.total() + 1 > MAX_DROPS) $('say').textContent = 'The board is full. Stir it, then toss half to make room.'
+    if (board.total() + 1 > MAX_DROPS) $('say').textContent = 'That’s 10 drops, as many as fit. Stir, then toss half to make room.'
     changed()
   }
   tap($('undo'), function () { var s = undo.pop(); board.restore(s); mixed = s.mixed; changed() })
@@ -249,6 +249,7 @@
       last = null; parkKnife(); blend(24)
     })()
   })
+  var flowing = 0 // frames left for the paint to settle after it's been stirred
   var ease = 1, ticks = 0, since = 0
   /** Too slow while stirring? Draw a little less sharply, so the paint keeps up with the finger. */
   function keepUp(now) {
@@ -261,6 +262,8 @@
   ;(function frame(now) {
     if (screen === 'mix') {
       keepUp(now)
+      if (finger !== null || busy) flowing = 24
+      if (flowing > 0) { flowing--; board.relax() }
       if (size[0]) painter.draw(board, size[0], size[1])
       if (finger !== null && ++frames % 10 === 0) checkMixed()
     }
@@ -323,6 +326,8 @@
       $('resStars').innerHTML = [1, 2, 3].map(function (n) { return '<span class="' + (n <= s ? 'on' : '') + '">' + icon('star') + '</span>' }).join('')
       $('resStars').setAttribute('aria-label', s + ' of 3 stars')
       $('resSay').textContent = (pct === 100 ? 'Perfect! You got it exactly.' : s === 3 ? 'Wow, you can hardly tell them apart!' : s === 2 ? 'Great match!' : s === 1 ? 'Close, but you can see the difference.' : pct >= 40 ? 'Getting there!' : 'Good start!') + (pct < 100 && diff ? ' The target is ' + (s === 3 ? 'just a touch ' : '') + diff + '.' : '')
+      // The average counts the first try at each color; after that it's practice.
+      if (round.kind === 'match' && !C.MODES[progress.mode].warm && !round.scored) { round.scored = true; progress.tries++; progress.sum += pct; save('progress', progress) }
       if (pct > round.best) round.best = pct
       paintBest()
       if (round.kind === 'daily') family(pct)
@@ -373,7 +378,6 @@
   tap($('resShow'), function () {
     paintRecipe($('resRecipe'), round.target.amounts)
     $('resRecipe').hidden = false; $('resShow').hidden = true; $('resKeep').hidden = true
-    finish()
   })
   tap($('resNext'), function () {
     if (!round.target) {
@@ -382,20 +386,10 @@
       $('say').textContent = 'Saved in your swatch book. Mix another!'
       return
     }
-    if (round.kind === 'match') { var up = finish(); start('match'); if (up) $('say').textContent = up; return }
+    if (round.kind === 'match') { start('match'); return }
     show(round.kind === 'again' ? 'book' : 'home')
   })
-  /** Count this target once, toward moving up or down a level. Returns what to say if the level moved. */
-  function finish() {
-    if (round.kind !== 'match' || round.scored || !round.best) return round.moved || ''
-    round.scored = true
-    var was = progress.level
-    progress = C.levelAfter(progress, round.best)
-    save('progress', progress)
-    if (progress.level !== was) round.moved = (progress.level > was ? '🎉 Level ' + progress.level + '! ' : 'Level ' + progress.level + ': ') + C.LEVELS[progress.level - 1].about
-    return round.moved || ''
-  }
-  tap($('mixBack'), function () { var k = round.kind; clearTimeout(coverTimer); finish(); round = null; finger = null; show(k === 'again' ? 'book' : 'home') })
+  tap($('mixBack'), function () { var k = round.kind; clearTimeout(coverTimer); round = null; finger = null; show(k === 'again' ? 'book' : 'home') })
 
   // Today's color: each person's best is kept where the whole family can see it.
   function family(pct) {
@@ -464,6 +458,8 @@
 
   function cleanSwatches(list) {
     if (!Array.isArray(list)) return []
+    // Colors saved before there were more paints have fewer amounts: the new ones are 0.
+    list = list.map(function (s) { return s && Array.isArray(s.a) && s.a.length < C.PAINTS.length ? { n: s.n, a: s.a.concat(C.PAINTS.map(function () { return 0 })).slice(0, C.PAINTS.length) } : s })
     return list.filter(function (s) {
       return s && typeof s.n === 'string' && Array.isArray(s.a) && s.a.length === C.PAINTS.length && s.a.every(function (v) { return Number.isInteger(v) && v >= 0 }) && s.a.some(function (v) { return v > 0 })
     }).slice(0, MAX_SWATCHES)
@@ -483,7 +479,7 @@
     swatches = made.concat(cleanSwatches(saved.swatches)).slice(0, MAX_SWATCHES)
     if (made.length) save('swatches', swatches)
     var p = saved.progress
-    if (p && p.level >= 1 && p.level <= C.LEVELS.length) progress = { level: Math.floor(p.level), up: Number(p.up) || 0, down: Number(p.down) || 0 }
+    if (p && C.MODES[p.mode]) progress = { mode: p.mode, tries: progress.tries + (Number(p.tries) || 0), sum: progress.sum + (Number(p.sum) || 0) }
     if (saved.daily && saved.daily.day === C.dayKey(new Date()) && saved.daily.best > today.best) today = { day: saved.daily.day, best: Math.min(100, saved.daily.best) }
     if (screen === 'home') paintHome()
     if (screen === 'book') paintBook()

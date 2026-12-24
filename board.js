@@ -10,8 +10,9 @@
   /** w and h: how many squares. About 38,000 in all keeps stirring quick on a small computer. */
   function Board(w, h) {
     var W = this.w = w || 240, H = this.h = h || 160
-    this.tint = new Uint8Array(W * H * 4) // what to paint: color times cover, cover
-    this.bump = new Uint8Array(W * H * 4) // slope across, slope down, thickness
+    this.tint = new Float32Array(W * H * 4) // what to paint, 0 to 1: color times cover, cover
+    this.bump = new Float32Array(W * H * 4) // slope across, slope down, thickness, how much paint is around
+    this.thick = new Float32Array(W * H); this.soft = new Float32Array(W * H); this.spare = new Float32Array(W * H)
     this.cells = new Float32Array(W * H * N)
     this.amounts = new Float64Array(N) // drops of each paint on the board
     this.next = new Float32Array((KNIFE * 2 + 6) * (KNIFE * 2 + 6) * N)
@@ -184,29 +185,84 @@
     return Math.max(0, 1 - off / all / start)
   }
 
+  /** Average each square with those within r of it, inside a box, using spare to work in. */
+  B.blur = function (from, to, r, x0, y0, x1, y1) {
+    var W = this.w, mid = this.spare, n = 2 * r + 1, x, y, k, sum
+    for (y = y0; y <= y1; y++) {
+      sum = 0
+      for (k = -r; k <= r; k++) sum += from[y * W + Math.max(x0, Math.min(x1, x0 + k))]
+      for (x = x0; x <= x1; x++) { mid[y * W + x] = sum / n; sum += from[y * W + Math.min(x1, x + r + 1)] - from[y * W + Math.max(x0, x - r)] }
+    }
+    for (x = x0; x <= x1; x++) {
+      sum = 0
+      for (k = -r; k <= r; k++) sum += mid[Math.max(y0, Math.min(y1, y0 + k)) * W + x]
+      for (y = y0; y <= y1; y++) { to[y * W + x] = sum / n; sum += mid[Math.min(y1, y + r + 1) * W + x] - mid[Math.max(y0, y - r) * W + x] }
+    }
+  }
+  /** Paint holds together: thin smears draw back into the thicker paint beside them, so it stays in
+      rounded ribbons with clean edges and never fades into a film. One small step; call it every frame. */
+  B.relax = function () {
+    var W = this.w, H = this.h, c = this.cells, thick = this.thick, soft = this.soft, x0 = W, y0 = H, x1 = -1, y1 = -1, x, y, i, k, p, m
+    for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
+      i = y * W + x; m = 0
+      for (p = 0; p < N; p++) m += c[i * N + p]
+      thick[i] = m
+      if (m > 1e-4) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y }
+    }
+    if (x1 < 0) return
+    x0 = Math.max(0, x0 - 3); y0 = Math.max(0, y0 - 3); x1 = Math.min(W - 1, x1 + 3); y1 = Math.min(H - 1, y1 + 3)
+    this.blur(thick, soft, 2, x0, y0, x1, y1); this.blur(soft, soft, 2, x0, y0, x1, y1)
+    for (y = y0; y <= y1; y++) for (x = x0; x <= x1; x++) {
+      i = y * W + x
+      for (k = 0; k < 2; k++) {
+        if (k ? y === y1 : x === x1) continue
+        var j = k ? i + W : i + 1, a = thick[i], b = thick[j]
+        if (a < 1e-5 && b < 1e-5) continue
+        var pull = soft[j] - soft[i], from = pull > 0 ? i : j, to = pull > 0 ? j : i, room = 1 - thick[to] / PILE
+        // Toward the thicker side while there's room there, and always a little toward level.
+        var go = (room > 0 ? PULL * Math.abs(pull) * room * thick[from] : 0) * (pull > 0 ? 1 : -1) + LEVEL * (Math.max(0, a - 0.5) - Math.max(0, b - 0.5))
+        if (go > 0) { if (a > 1e-6) this.pour(i * N, j * N, Math.min(0.2, go / a)) } else if (b > 1e-6) this.pour(j * N, i * N, Math.min(0.2, -go / b))
+      }
+    }
+    this.touch(x0, y0, x1, y1)
+  }
+  B.pour = function (i, j, share) {
+    var c = this.cells
+    for (var p = 0; p < N; p++) { var go = c[i + p] * share; c[i + p] -= go; c[j + p] += go }
+  }
+  var PULL = 1.1, LEVEL = 0.05
+
   /** Bring tint and bump up to date with the paint. paint.js turns them into a picture. true: something changed. */
   B.field = function () {
-    var d = this.dirty, W = this.w, H = this.h, c = this.cells, tint = this.tint, bump = this.bump, rgb = [0, 0, 0]
+    var d = this.dirty, W = this.w, H = this.h, c = this.cells, tint = this.tint, bump = this.bump, tall = this.thick, dome = this.soft, rgb = [0, 0, 0]
     if (!d) return false
     this.dirty = null
-    var tall = this.tall = this.tall || new Float32Array(W * H), x, y, i, p, m, o
-    for (y = d[1]; y <= d[3]; y++) for (x = d[0]; x <= d[2]; x++) {
-      i = y * W + x; o = i * 4; m = 0
+    var x0 = Math.max(0, d[0] - 12), y0 = Math.max(0, d[1] - 12), x1 = Math.min(W - 1, d[2] + 12), y1 = Math.min(H - 1, d[3] + 12), x, y, i, p, m, o
+    var a0 = Math.max(0, x0 - 12), b0 = Math.max(0, y0 - 12), a1 = Math.min(W - 1, x1 + 12), b1 = Math.min(H - 1, y1 + 12)
+    for (y = b0; y <= b1; y++) for (x = a0; x <= a1; x++) {
+      i = y * W + x; m = 0
       for (p = 0; p < N; p++) m += c[i * N + p]
-      tall[i] = 1 - Math.exp(-1.6 * m) // thick paint levels off, so edges look round and the middle flat
-      bump[o + 2] = Math.min(255, m * 160)
-      if (m < 0.01) { tint[o] = tint[o + 1] = tint[o + 2] = tint[o + 3] = 0; continue }
-      C.mixInto(rgb, c, i * N)
-      var cover = Math.min(1, m * 4)
-      tint[o] = rgb[0] * cover; tint[o + 1] = rgb[1] * cover; tint[o + 2] = rgb[2] * cover; tint[o + 3] = 255 * cover
+      bump[i * 4 + 2] = m
+      tall[i] = m <= EDGE ? 0 : Math.min(1, (m - EDGE) * 2.5)
     }
-    for (y = d[1]; y <= d[3]; y++) for (x = d[0]; x <= d[2]; x++) {
-      i = y * W + x; o = i * 4
-      bump[o] = slope(tall[x ? i - 1 : i], tall[x < W - 1 ? i + 1 : i]); bump[o + 1] = slope(tall[y ? i - W : i], tall[y < H - 1 ? i + W : i])
+    // The body of the paint swells up from its edges, with the marks of the blade on top.
+    this.blur(tall, dome, 4, a0, b0, a1, b1); this.blur(dome, dome, 3, a0, b0, a1, b1)
+    for (y = b0; y <= b1; y++) for (x = a0; x <= a1; x++) {
+      i = y * W + x; m = Math.max(0, bump[i * 4 + 2] - EDGE)
+      tall[i] = dome[i] * 2.6 + (1 - Math.exp(-1.6 * m)) * 1.1
+    }
+    for (y = y0; y <= y1; y++) for (x = x0; x <= x1; x++) {
+      i = y * W + x; o = i * 4; m = bump[o + 2]
+      bump[o + 3] = dome[i]
+      bump[o] = (tall[x < W - 1 ? i + 1 : i] - tall[x ? i - 1 : i]) / 2; bump[o + 1] = (tall[y < H - 1 ? i + W : i] - tall[y ? i - W : i]) / 2
+      if (m < 0.002) { tint[o] = tint[o + 1] = tint[o + 2] = tint[o + 3] = 0; continue }
+      C.mixInto(rgb, c, i * N)
+      var cover = Math.min(1, m * 5)
+      tint[o] = rgb[0] / 255 * cover; tint[o + 1] = rgb[1] / 255 * cover; tint[o + 2] = rgb[2] / 255 * cover; tint[o + 3] = cover
     }
     return true
   }
-  function slope(a, b) { return 128 + Math.round(127 * Math.max(-1, Math.min(1, (b - a) * 1.2))) }
+  var EDGE = 0.2 // paint thinner than this doesn't show (the same number is in paint.js)
   Board.N = N; Board.UNIT = UNIT
   if (typeof module !== 'undefined' && module.exports) module.exports = Board
   else root.Board = Board

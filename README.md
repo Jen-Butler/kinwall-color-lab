@@ -2,17 +2,16 @@
 
 A Kinwall activity about mixing paint, ages 5 and up. Everything is saved for each person.
 
-- **Match It:** a color is shown; drop at least two paints on the board, stir until they're blended, and tap Done: your color flies in beside the target with how close you got. Add more, try again or go on to the next. Twelve levels, from two paints to matching from memory. After a try it says what's off ("The target is lighter and more yellow") and can show the recipe.
+- **Match It:** a color is shown; drop at least two paints on the board, stir until they're blended, and tap Done: your color flies in beside the target with how close you got. Add more, try again or go on to the next. All nine paints are on the shelf, and every color takes four to six of them, up to 10 drops in all; one that two paints can match is never used. There's a warm-up with four paints for little ones, and a mode to match from memory. After a try it says what's off ("The target is lighter and more yellow") and can show the recipe.
 - **Today's Color:** one color a day, the same for everyone, with the family's best scores side by side.
 - **Free Mix:** mix anything, name it and save it.
 - **Swatch Book:** up to 80 colors with their recipes, each ready to mix again.
 
 Scores go by how different two colors look (CIEDE2000). 100% is the very same color, 95% is hard to tell apart,
 and a match is 85% or better: a difference you have to look for. A mix that's plainly another color scores under 50%.
-Match It moves up a level after three matches in a row and eases off after three under 50%;
-the player can also pick a level. There's no sound, so music in Kinwall keeps playing.
+Your average counts the first try at each color. There's no sound, so music in Kinwall keeps playing.
 
-- `color.js`: the paints, how they mix (Kubelka-Munk, so yellow and blue make green), the score, names and levels.
+- `color.js`: the paints, how they mix (Kubelka-Munk, so yellow and blue make green), the score, names and the colors to match.
 - `board.js`: the wet paint. The blade drags it along in one piece and blends it slowly (`HOLD`, `BLEND` and `PILE` set the feel). Stirring never makes or loses any.
 - `paint.js`: how the paint looks: thick, wet and lit from the upper left (WebGL, with a simpler look where there's none).
 - `app.js`: the screens. `kinwall.js`: Kinwall's SDK, unchanged.
