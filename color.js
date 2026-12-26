@@ -211,7 +211,10 @@
   function dayKey(d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2) }
   function daily(day) { return makeTarget(DAILY, seeded('color-lab ' + day)) }
 
-  var api = { PAINTS: PAINTS, SHELF: SHELF, MAX_DROPS: MAX_DROPS, MODES: MODES, family: family, DAILY: DAILY, mix: mix, mixInto: mixInto, css: css, lab: lab, distance: distance, cielab: cielab, ciede2000: ciede2000, score: score, stars: stars, MATCH: MATCH, difference: difference, nameOf: nameOf, makeTarget: makeTarget, seeded: seeded, dayKey: dayKey, daily: daily, only: only }
+  /** The numbers behind mixInto, for doing the same on the graphics chip (wet.js). */
+  var model = { soak: SOAK, strength: STRENGTH, toR: TO_R, toG: TO_G, toB: TO_B }
+
+  var api = { model: model, PAINTS: PAINTS, SHELF: SHELF, MAX_DROPS: MAX_DROPS, MODES: MODES, family: family, DAILY: DAILY, mix: mix, mixInto: mixInto, css: css, lab: lab, distance: distance, cielab: cielab, ciede2000: ciede2000, score: score, stars: stars, MATCH: MATCH, difference: difference, nameOf: nameOf, makeTarget: makeTarget, seeded: seeded, dayKey: dayKey, daily: daily, only: only }
   if (typeof module !== 'undefined' && module.exports) module.exports = api
   else root.Color = api
 })(this)

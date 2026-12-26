@@ -1,4 +1,4 @@
-// paint.js: makes the paint look wet and thick. The board says what color and how thick each square is
+// paint.js: makes board.js's paint look wet and thick, for computers that can't do wet.js. The board says what color and how thick each square is
 // (tint and bump in board.js); this lights it from the upper left, with shine and a soft shadow.
 // Level paint is always shown in exactly its own color, so colors can be judged fairly.
 // Drawn with WebGL at the screen's full sharpness; without WebGL, more simply at the board's own size.
@@ -98,30 +98,34 @@
     return img
   }
 
-  var studio = null
-  /** A small still picture of a board, on a canvas of its own. */
-  function still(board, w, h) {
+  var studio, table = null // for small still pictures: wet paint if this computer can, or a simple painter
+  function still(amounts, size) {
+    var out = document.createElement('canvas'), all = amounts.reduce(function (a, c) { return a + c }, 0), pot = amounts.map(function (a) { return a / all })
+    out.width = out.height = size
+    if (table === null) table = (root.Wet && root.Wet.make(document.createElement('canvas'), 50, 50, 4e4)) || false
+    if (table) {
+      if (table.lost) return null
+      table.clear(); table.lay(24, 24, 19, pot); table.draw(size, size)
+      out.getContext('2d').drawImage(table.canvas, 0, 0)
+      return out
+    }
+    var b = new root.Board(50, 50)
+    b.blob(24, 24, 19, pot, true)
     studio = studio || new Painter(document.createElement('canvas'))
-    var out = document.createElement('canvas')
-    out.width = w; out.height = h
     studio.fresh = true
-    studio.draw(board, w, h)
-    if (!studio.lost) out.getContext('2d').drawImage(studio.canvas, 0, 0, w, h)
+    studio.draw(b, size, size)
+    if (studio.lost) return null
+    out.getContext('2d').drawImage(studio.canvas, 0, 0, size, size)
     return out
   }
   var blobs = {}
   /** A squeezed-out drop of paint in any color. key: 'red' or a mix, so each is only drawn once. */
   function blob(amounts, size) {
-    var key = amounts.join() + '/' + size
-    if (!blobs[key]) {
-      var b = new root.Board(50, 50), all = amounts.reduce(function (a, c) { return a + c }, 0)
-      b.blob(24, 24, 19, amounts.map(function (a) { return a / all }), true)
-      blobs[key] = still(b, size, size)
-      if (studio.lost) { var bare = blobs[key]; delete blobs[key]; return bare }
-    }
+    var key = amounts.join() + '/' + size, made = blobs[key] || still(amounts, size)
+    if (made) blobs[key] = made
     var c = document.createElement('canvas')
     c.width = c.height = size; c.className = 'blob'
-    c.getContext('2d').drawImage(blobs[key], 0, 0)
+    if (made) c.getContext('2d').drawImage(made, 0, 0)
     return c
   }
   root.Paint = { Painter: Painter, blob: blob }

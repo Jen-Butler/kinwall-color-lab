@@ -185,6 +185,13 @@
     return Math.max(0, 1 - off / all / start)
   }
 
+  /** The color of the paint here, or null where the board is bare. */
+  B.colorAt = function (x, y) {
+    var i = (Math.max(0, Math.min(this.h - 1, Math.round(y))) * this.w + Math.max(0, Math.min(this.w - 1, Math.round(x)))) * N, m = 0
+    for (var p = 0; p < N; p++) m += this.cells[i + p]
+    return m > 0.05 ? C.mixInto([0, 0, 0], this.cells, i) : null
+  }
+
   /** Average each square with those within r of it, inside a box, using spare to work in. */
   B.blur = function (from, to, r, x0, y0, x1, y1) {
     var W = this.w, mid = this.spare, n = 2 * r + 1, x, y, k, sum

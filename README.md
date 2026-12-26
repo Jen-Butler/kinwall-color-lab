@@ -12,8 +12,8 @@ and a match is 85% or better: a difference you have to look for. A mix that's pl
 Your average counts the first try at each color. There's no sound, so music in Kinwall keeps playing.
 
 - `color.js`: the paints, how they mix (Kubelka-Munk, so yellow and blue make green), the score, names and the colors to match.
-- `board.js`: the wet paint. The blade drags it along in one piece and blends it slowly (`HOLD`, `BLEND` and `PILE` set the feel). Stirring never makes or loses any.
-- `paint.js`: how the paint looks: thick, wet and lit from the upper left (WebGL, with a simpler look where there's none).
+- `wet.js`: wet paint on the graphics chip (WebGL2 shaders). It flows round the blade without gaining or losing any, folds into marbled streaks, and is lit with ridges, reflections and shadows. `HOLD` and `BLEND` set the feel.
+- `board.js` and `paint.js`: a simpler board and picture, for computers without WebGL2 or too slow for `wet.js`.
 - `app.js`: the screens. `kinwall.js`: Kinwall's SDK, unchanged.
 - Tests: `node --test test/logic.test.js`.
 - Preview: `python3 -m http.server 8000`, then open http://localhost:8000/dev/.

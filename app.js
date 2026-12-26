@@ -3,7 +3,7 @@
   'use strict'
   var C = window.Color, Board = window.Board, Paint = window.Paint
   var $ = function (id) { return document.getElementById(id) }
-  var MAX_DROPS = C.MAX_DROPS, MAX_SWATCHES = 80, UNDOS = 8, READY = 0.9 // stirred this well, it finishes blending by itself
+  var MAX_DROPS = C.MAX_DROPS, MAX_SWATCHES = 80, UNDOS = 8
   var ctx = null, connected = false, screen = 'home', still = false
   var progress = { mode: 1, tries: 0, sum: 0 }, today = { day: '', best: 0 }, swatches = []
   var ALL = C.DAILY.paints
@@ -53,18 +53,31 @@
   function icon(name) { return '<svg class="icon" aria-hidden="true"><use href="#i-' + name + '"/></svg>' }
 
   // ---------- Home ----------
-  /** The strip of paint across the top: every paint in a row, with a blade drawn through them. */
-  var banner = null
+  /** The strip of paint across the top: every paint is dropped in a row, then a blade is drawn through them. */
+  var banner = null, STROKE = 150
+  function bannerAt(i) { return [30 + i * 1.84, 42 + Math.sin(i / 7) * 18] }
+  function bannerStep(b, i) {
+    if (i < 0) { if (i % 6 === 0) { var n = 8 + i / 6 + 1; if (n >= 0 && n < 9) b.dropAt(C.SHELF[n], 38 + n * 32, n % 2 ? 35 : 49) } return }
+    var from = bannerAt(i), to = bannerAt(i + 1)
+    b.stir(from[0], from[1], to[0], to[1])
+  }
   function paintBanner() {
     var box = $('banner'), w = Math.round(box.clientWidth * sharp()), h = Math.round(box.clientHeight * sharp())
     if (!w || !h) return
     if (!banner) {
-      var b = new Board(330, 84), x = 0, y = 42
-      ;[1, 0, 6, 2, 5, 3, 4].forEach(function (p, i) { b.dropAt(p, 30 + i * 45, i % 2 ? 34 : 50) })
-      for (var i = 1; i < 150; i++) { var nx = 12 + i * 1.75, ny = 42 + Math.sin(i / 7) * 20; if (i > 1) b.stir(x, y, nx, ny); x = nx; y = ny }
-      banner = { board: b, painter: new Paint.Painter(box) }
+      var wet = window.Wet && Wet.make(box, 330, 84, Math.min(3e5, w * h))
+      banner = { board: wet || new Board(330, 84), at: -80, painter: wet || new Paint.Painter(box), wet: !!wet }
+      // All at once for those who don't want things moving, and where each frame would be slow.
+      if (still || !wet) for (; banner.at < STROKE; banner.at++) { bannerStep(banner.board, banner.at); if (wet) wet.move() }
     }
-    banner.painter.draw(banner.board, w, h)
+    if (banner.wet) banner.board.draw(w, h)
+    else banner.painter.draw(banner.board, w, h)
+  }
+  function playBanner() {
+    if (!banner || !banner.wet) return
+    if (still && banner.at < STROKE) { for (; banner.at < STROKE; banner.at++) { bannerStep(banner.board, banner.at); banner.board.move() } return paintBanner() }
+    if (banner.at < STROKE) bannerStep(banner.board, banner.at++)
+    if (banner.board.move()) paintBanner()
   }
   /** Screen dots per CSS pixel, kept reasonable for small computers. */
   function sharp() { return Math.min(2, window.devicePixelRatio || 1) }
@@ -79,8 +92,16 @@
   // ---------- A round ----------
   // kind: 'match', 'daily', 'free' or 'again' (a color from the book).
   var round = null, recent = []
-  var board = new Board(), undo = [], mixed = false, busy = false
-  var painter = new Paint.Painter($('paint'))
+  var undo = [], mixed = false, busy = false
+  // Wet paint on the graphics chip where there is one that can; the simple board everywhere else.
+  var wet = window.Wet ? Wet.make($('paint'), 240, 160) : null
+  var board = wet || new Board(), painter = wet ? null : new Paint.Painter($('paint')), tooSlow = false
+  /** This computer can't keep up with wet paint, even at its plainest: use the simple board from now on. */
+  function goSimple() {
+    var old = $('paint'), fresh = old.cloneNode(false)
+    old.parentNode.replaceChild(fresh, old)
+    board = new Board(wet.w, wet.h); wet = null; painter = new Paint.Painter(fresh); ease = 1
+  }
 
   function start(kind, swatch) {
     var mode = C.MODES[progress.mode], day = C.dayKey(new Date())
@@ -102,6 +123,7 @@
     cover(false)
     if (round.memory) { $('say').textContent = 'Take a good look. It hides in a moment!'; coverIn(6000) }
     paintShelf()
+    if (wet && tooSlow) goSimple()
     board.clear(); undo = []; mixed = false; busy = false; finger = null; last = null
     $('knifePaint').style.opacity = 0 // a clean blade for each color
     show('mix')
@@ -158,8 +180,10 @@
     $('done').classList.toggle('ready', mixed && !busy)
     paintMeter()
   }
+  /** Stirred this well, it finishes blending by itself. Wet paint keeps finer streaks, so it gets there sooner. */
+  function ready() { return wet ? 0.74 : 0.9 }
   function paintMeter(e) {
-    var total = board.total(), one = board.kinds() < 2, v = mixed ? 1 : !one ? Math.min(0.99, (e === undefined ? board.evenness() : e) / READY) : 0
+    var total = board.total(), one = board.kinds() < 2, v = mixed ? 1 : !one ? Math.min(0.99, (e === undefined ? board.evenness() : e) / ready()) : 0
     $('meter').firstChild.style.width = v * 100 + '%'
     $('meter').className = 'meter' + (mixed ? ' full' : '')
     $('meter').setAttribute('aria-valuenow', Math.round(v * 100))
@@ -192,9 +216,8 @@
     if (last) { board.stir(last[0], last[1], x, y) }
     last = [x, y]
     knifeAt(x, y, -26)
-    var i = (Math.max(0, Math.min(board.h - 1, Math.round(y))) * board.w + Math.max(0, Math.min(board.w - 1, Math.round(x)))) * Board.N, m = 0
-    for (var p = 0; p < Board.N; p++) m += board.cells[i + p]
-    if (m > 0.05) { $('knifePaint').style.fill = C.css(C.mixInto([0, 0, 0], board.cells, i)); $('knifePaint').style.opacity = 1 }
+    var on = board.colorAt(x, y)
+    if (on) { $('knifePaint').style.fill = C.css(on); $('knifePaint').style.opacity = 1 }
   }
   $('board').addEventListener('pointerdown', function (e) {
     if (busy || finger !== null || e.button > 0) return
@@ -221,7 +244,7 @@
     if (mixed || busy || board.kinds() < 2) return
     var e = board.evenness()
     paintMeter(e)
-    if (e >= READY) blend(40)
+    if (e >= ready()) blend(40)
   }
   /** The last streaks melt away over a few frames. */
   function blend(n) {
@@ -256,20 +279,29 @@
     if (finger === null && !busy) { ticks = 0; return }
     if (!ticks++) since = now
     if (ticks <= 20) return
-    if ((now - since) / 20 > 30 && ease > 0.35) { ease *= 0.75; fit() }
+    if ((now - since) / 20 > 30) {
+      if (ease > 0.35) { ease *= 0.75; fit(); if (wet) { detail *= 0.6; wet.resize(wet.w, wet.h, fine()) } }
+      else if ((now - since) / 20 > 60) tooSlow = true
+    }
     ticks = 0
   }
   ;(function frame(now) {
     if (screen === 'mix') {
       keepUp(now)
-      if (finger !== null || busy) flowing = 24
-      if (flowing > 0) { flowing--; board.relax() }
-      if (size[0]) painter.draw(board, size[0], size[1])
+      if (wet) { wet.move(); if (size[0]) wet.draw(size[0], size[1]) }
+      else {
+        if (finger !== null || busy) flowing = 24
+        if (flowing > 0) { flowing--; board.relax() }
+        if (size[0]) painter.draw(board, size[0], size[1])
+      }
       if (finger !== null && ++frames % 10 === 0) checkMixed()
     }
+    if (screen === 'home') playBanner()
     requestAnimationFrame(frame)
   })()
-  var size = [0, 0]
+  var size = [0, 0], detail = 1
+  /** How fine wet paint is: about as fine as the screen, within what most graphics chips can keep up with. */
+  function fine() { return Math.max(1e5, Math.min(7e5, size[0] * size[1])) * detail }
   /** Fill the room there is. The board takes the room's shape while it's empty, and keeps it once there's paint. */
   function fit() {
     var room = $('boardRoom'), rw = room.clientWidth, rh = room.clientHeight
@@ -277,12 +309,13 @@
     if (!(rw > 0 && rh > 0)) return
     if (!board.total() && !undo.length) {
       var shape = Math.max(0.6, Math.min(1.7, rw / rh)), gw = Math.round(Math.sqrt(38400 * shape)), gh = Math.round(38400 / gw)
-      if (gw !== board.w || gh !== board.h) board = new Board(gw, gh)
+      if (!wet && (gw !== board.w || gh !== board.h)) board = new Board(gw, gh)
     }
-    var w = Math.floor(Math.min(rw, rh * board.w / board.h)), h = Math.floor(w * board.h / board.w)
+    var bw = gw && wet ? gw : board.w, bh = gw && wet ? gh : board.h, w = Math.floor(Math.min(rw, rh * bw / bh)), h = Math.floor(w * bh / bw)
     var px = Math.min(sharp(), Math.sqrt(1.6e6 / (w * h))) * ease
     $('board').style.width = w + 'px'; $('board').style.height = h + 'px'
     size = [Math.round(w * px), Math.round(h * px)]
+    if (wet && gw && (gw !== wet.w || gh !== wet.h || Math.abs(fine() / wet.dots - 1) > 0.2)) wet.resize(gw, gh, fine())
     if (finger === null && !busy) parkKnife()
   }
   window.addEventListener('resize', fit)
