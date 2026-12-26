@@ -5,7 +5,7 @@
 // How much of each paint there is lives in amounts; the picture never changes the color a mix comes to.
 ;(function (root) {
   'use strict'
-  var C = root.Color, N = C.PAINTS.length, DROP = 19, KNIFE = 17, REACH = 38, COARSE = 48, UNDOS = 10, LAND = 26
+  var C = root.Color, N = C.PAINTS.length, DROP = 19, KNIFE = 17, REACH = 38, NEAR = 7, COARSE = 48, UNDOS = 10, LAND = 26
   var AREA = Math.PI * DROP * DROP * 1.05 // how much board one drop covers
 
   // ---------- Shaders ----------
@@ -27,7 +27,7 @@
   var SHADERS = {
     // Carry the paint along. Read through a sharp curve, so streaks stay streaks instead of blurring away.
     carry: HEAD + OUT3 + BLADE + DROPS + NOISE +
-      'uniform vec2 dots; uniform float keep, grow, blend, pots[36];\n' +
+      'uniform vec2 dots; uniform float blend, pots[36];\n' +
       'vec4 crisp(sampler2D t, vec2 uv) {' +
       '  vec2 q = uv * dots - .5, i = floor(q), f = q - i, w0 = f * (-.5 + f * (1. - .5 * f)), w1 = 1. + f * f * (-2.5 + 1.5 * f), w2 = f * (.5 + f * (2. - 1.5 * f)), w3 = f * f * (-.5 + .5 * f), w12 = w1 + w2;' +
       '  vec2 p0 = (i - .5) / dots, p3 = (i + 2.5) / dots, p12 = (i + .5 + w2 / w12) / dots;' +
@@ -49,20 +49,18 @@
       '  if (dot(v, v) < 1e-6) { ivec2 j = ivec2(gl_FragCoord.xy); oa = texelFetch(a, j, 0); ob = texelFetch(b, j, 0); oc = texelFetch(c, j, 0); }' +
       '  else {' +
       '    vec2 from = at - v / size;' +
-      '    oa = crisp(a, from); ob = crisp(b, from); oc = crisp(c, from);' +
+      '    oa = crisp(a, from); ob = crisp(b, from); oc = vec4(crisp(c, from).r, texture(c, from).g, 0., 0.);' +
       '    float soft = g * min(1., far * .4) * blend;' + // worked paint blends a little
       '    if (soft > .001) { vec2 s = 1.4 / size; vec2 x = vec2(s.x, 0.), y = vec2(0., s.y);' +
       '      oa = mix(oa, (texture(a, from + x) + texture(a, from - x) + texture(a, from + y) + texture(a, from - y)) * .25, soft);' +
       '      ob = mix(ob, (texture(b, from + x) + texture(b, from - x) + texture(b, from + y) + texture(b, from - y)) * .25, soft);' +
       '      oc.r = mix(oc.r, (texture(c, from + x).r + texture(c, from - x).r + texture(c, from + y).r + texture(c, from - y).r) * .25, soft); }' +
       '    float m = dot(oa, vec4(1.)) + dot(ob, vec4(1.)) + oc.r, k = 1.;' +
-      // Paint holds together: thin smears draw in, thicker ones fill out, so edges stay clean.
-      '    k *= 1. + .12 * smoothstep(.95, .6, m) * clamp((m - keep) * 3., -1., 1.);' +
-      '    k *= 1. + grow * smoothstep(.5, .9, m); if (m * k > 1.2) k = 1.2 / m;' +
+      '    if (m > 1.2) k = 1.2 / m;' +
       '    if (m < .004) k = 0.;' +
       '    oa *= k; ob *= k; oc.r *= k;' +
       '    float ridge = (teeth - .5) * 2.1 + .55 * smoothstep(.62, .8, abs(lane) / ' + KNIFE + '.) * smoothstep(1., .85, abs(lane) / ' + KNIFE + '.);' +
-      '    oc.g = mix(oc.g * .99, ridge, g * min(1., far * .35) * .3);' +
+      '    oc.g = mix(oc.g * .995, ridge, g * min(1., far * .35) * .3);' +
       '  }' +
       '  for (int i = 0; i < 4; i++) if (drops[i].z > 0.) {' +
       '    vec2 d = q - drops[i].xy; float an = atan(d.y, d.x), rim = drops[i].z * (1. + .03 * sin(an * 2. + drops[i].x) + .02 * sin(an * 5. + drops[i].y)), t = length(d) / rim;' +
@@ -72,13 +70,26 @@
       '    oc.g = mix(oc.g, curl * 1.3 + 1.1 * exp(-t * t * 26.), in1);' +
       '  }' +
       '}',
+    // A softened copy of every paint, for gather: shrink it, then blur it across and down.
+    shrink: HEAD + OUT3 + 'uniform vec2 dot1; void main() { oa = ob = oc = vec4(0.); for (int i = 0; i < 4; i++) { vec2 u = at + dot1 * (vec2(i & 1, i >> 1) - .5) * .5; oa += texture(a, u); ob += texture(b, u); oc += texture(c, u); } oa *= .25; ob *= .25; oc *= .25; }',
+    spread: HEAD + OUT3 + 'uniform vec2 way; void main() { oa = ob = oc = vec4(0.); float n = 0.; for (int i = -5; i <= 5; i++) { float x = float(i) / 5., w = exp(-x * x * 2.); vec2 u = at + way * x * ' + NEAR + '.; oa += w * texture(a, u); ob += w * texture(b, u); oc += w * texture(c, u); n += w; } oa /= n; ob /= n; oc /= n; }',
+    // How much paint there is in all: the average thickness, worked out in two goes (16 by 16, then one).
+    weigh: HEAD + 'out vec4 o; uniform sampler2D a, b, c; void main() { float m = 0.; for (int y = 0; y < 6; y++) for (int x = 0; x < 8; x++) { vec2 u = at + (vec2(x, y) + .5 - vec2(4., 3.)) / vec2(8., 6.) / 16.; m += dot(texture(a, u), vec4(1.)) + dot(texture(b, u), vec4(1.)) + texture(c, u).r; } o = vec4(m / 48., 0., 0., 1.); }',
+    add: HEAD + 'out vec4 o; uniform sampler2D a; void main() { float m = 0.; for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) m += texelFetch(a, ivec2(x, y), 0).r; o = vec4(m / 256., 0., 0., 1.); }',
+    // Thick paint pulls itself together: gaps and slits close, crumbs are drawn in and edges round off,
+    // so however it's stirred it stays one wet puddle. The streaks of color inside are left alone.
+    gather: HEAD + OUT3 + 'uniform sampler2D a2, b2, c2, sum; uniform float want, rate, sand; uniform vec2 dots; void main() {' +
+      'vec4 A = texture(a, at), B = texture(b, at), D = texture(c, at), A2 = texture(a2, at), B2 = texture(b2, at), D2 = texture(c2, at);' +
+      'float m = dot(A, vec4(1.)) + dot(B, vec4(1.)) + D.r, soft = dot(A2, vec4(1.)) + dot(B2, vec4(1.)) + D2.r;' +
+      'vec2 e = 1.5 / dots; D.g = mix(D.g, (texture(c, at + vec2(e.x, 0.)).g + texture(c, at - vec2(e.x, 0.)).g + texture(c, at + vec2(0., e.y)).g + texture(c, at - vec2(0., e.y)).g) * .25, sand);' + // no roughness finer than a ridge
+      // Half covered is an edge that stays put. With less paint than there should be the edge moves out, with more, in.
+      'float level = clamp(.5 + (texelFetch(sum, ivec2(0), 0).r / want - 1.) * .9, .25, .7);' +
+      'float now = mix(m, smoothstep(level - .2, level + .2, soft), rate); if (soft < .02 || now < .004) { oa = ob = oc = vec4(0.); return; }' +
+      'float own = smoothstep(.1, .45, m), x = own / max(m, .01), y = (1. - own) / soft; oa = (A * x + A2 * y) * now; ob = (B * x + B2 * y) * now; oc = vec4((D.r * x + D2.r * y) * now, D.g * mix(.8, 1., own), 0., 0.); }',
     copy: HEAD + OUT3 + 'void main() { oa = texture(a, at); ob = texture(b, at); oc = texture(c, at); }',
-    // Every square drifts toward the finished mix, while crumbs melt away and pinholes close.
+    // Every square drifts toward the finished mix.
     settle: HEAD + OUT3 + 'uniform float share, all[9]; void main() { oa = texture(a, at); ob = texture(b, at); oc = texture(c, at); float m = dot(oa, vec4(1.)) + dot(ob, vec4(1.)) + oc.r;' +
       'oa = mix(oa, m * vec4(all[0], all[1], all[2], all[3]), share); ob = mix(ob, m * vec4(all[4], all[5], all[6], all[7]), share); oc.r = mix(oc.r, m * all[8], share);' +
-      'float round1 = 0.; for (int i = 0; i < 8; i++) { float t = float(i) * .7854; vec2 u = at + 5. * vec2(cos(t), sin(t)) / size; round1 += dot(texture(a, u), vec4(1.)) + dot(texture(b, u), vec4(1.)) + texture(c, u).r; } round1 /= 8.;' +
-      'float k = 1. - min(share * 1.5, .12) * smoothstep(.42, .25, round1), fill = min(share, .1) * smoothstep(.6, .85, round1) * max(0., .95 - m);' +
-      'oa = oa * k + fill * vec4(all[0], all[1], all[2], all[3]); ob = ob * k + fill * vec4(all[4], all[5], all[6], all[7]); oc.r = oc.r * k + fill * all[8];' +
       // The last strokes leave one wide swirl, so the finished color shines.
       'vec2 d = (at - .5) * size; float l = length(d); oc.g = mix(oc.g, 1.35 * cos(l * .42 - atan(d.y, d.x)) * smoothstep(1., 7., l) + 1.1 * exp(-l * l * .07), step(.09, share) * .1); }',
     // A small copy to read back: which paints are where, and is it mixed yet?
@@ -92,16 +103,15 @@
       'k0 /= w; k1 /= w; k2 /= w; k3 /= w; k0 = 1. + k0 - sqrt(k0 * k0 + 2. * k0); k1 = 1. + k1 - sqrt(k1 * k1 + 2. * k1); k2 = 1. + k2 - sqrt(k2 * k2 + 2. * k2); k3 = 1. + k3 - sqrt(k3 * k3 + 2. * k3);' +
       'vec3 l = vec3(dot(k0, toR[0]) + dot(k1, toR[1]) + dot(k2, toR[2]) + dot(k3, toR[3]), dot(k0, toG[0]) + dot(k1, toG[1]) + dot(k2, toG[2]) + dot(k3, toG[3]), dot(k0, toB[0]) + dot(k1, toB[1]) + dot(k2, toB[2]) + dot(k3, toB[3]));' +
       'float cover = min(1., m * 6.); color = vec4(clamp(l, 0., 1.) * cover, cover); }',
-    // Softened copies: r is where there's paint, close up; g is the same from further off.
-    soft: HEAD + 'out vec4 o; uniform sampler2D body; uniform vec2 way; uniform float first; void main() { vec2 s = vec2(0.); float n = 0.;' +
-      'for (int i = -6; i <= 6; i++) { float x = float(i) / 6., w = exp(-x * x * 2.2); vec2 near = at + way * x * 4.2, wide = at + way * x * 15.;' +
-      'vec4 A = texture(body, near), B = texture(body, wide); s += w * (first > 0. ? vec2(smoothstep(.12, .5, A.r), smoothstep(.12, .5, B.r)) : vec2(A.r, B.g)); n += w; } o = vec4(s / n, 0., 1.); }',
+    // Where there's paint, softened: close up first, then from further off by softening that again.
+    soft: HEAD + 'out vec4 o; uniform sampler2D body; uniform vec2 way; uniform float first; void main() { float s = 0., n = 0.;' +
+      'for (int i = -8; i <= 8; i++) { float x = float(i) / 8., w = exp(-x * x * 2.2), v = texture(body, at + way * x).r; s += w * (first > 0. ? smoothstep(.12, .5, v) : v); n += w; } o = vec4(s / n, 0., 0., 1.); }',
     // The shape of the surface: rounded at the edges, thicker where it's piled, with the knife's marks.
-    shape: HEAD + 'out vec4 o; uniform sampler2D body, blur; uniform vec2 dots;' +
-      'float high(vec2 u) { vec4 b = texture(body, u), s = texture(blur, u); float in1 = smoothstep(.6, 1., s.r); return 5.5 * sqrt(max(0., s.r * s.r * (3. - 2. * s.r))) + 3.2 * s.g + in1 * 1.35 * b.g; }' +
+    shape: HEAD + 'out vec4 o; uniform sampler2D body, blur, wide; uniform vec2 dots;' +
+      'float high(vec2 u) { vec4 b = texture(body, u); vec2 s = vec2(texture(blur, u).r, texture(wide, u).r); float in1 = smoothstep(.6, 1., s.r); return 5.5 * sqrt(max(0., s.r * s.r * (3. - 2. * s.r))) + 7. * s.g + in1 * 1.7 * b.g; }' +
       'void main() { vec2 e = 1. / dots; if (texture(blur, at).r < .002) { o = vec4(0.); return; } o = vec4((high(at + vec2(e.x, 0.)) - high(at - vec2(e.x, 0.))) * .5 * dots.x / size.x, (high(at + vec2(0., e.y)) - high(at - vec2(0., e.y))) * .5 * dots.y / size.y, high(at), texture(body, at).r); }',
     // The picture. Level paint shows in exactly its own color, so colors can be judged fairly.
-    look: HEAD + 'out vec4 o; uniform sampler2D color, form, blur; uniform vec2 dots;' +
+    look: HEAD + 'out vec4 o; uniform sampler2D color, form, blur, wide; uniform vec2 dots;' +
       'vec4 smooth4(sampler2D t, vec2 uv) { vec2 q = uv * dots - .5, i = floor(q), f = q - i, g = 1. - f, a = g * g * g / 6., b = 2. / 3. - f * f * (2. - f) / 2., c = 2. / 3. - g * g * (2. - g) / 2., d = f * f * f / 6., s0 = a + b, s1 = c + d, lo = (i - .5 + b / s0) / dots, hi = (i + 1.5 + d / s1) / dots;' +
       '  return (texture(t, lo) * s0.x + texture(t, vec2(hi.x, lo.y)) * s1.x) * s0.y + (texture(t, vec2(lo.x, hi.y)) * s0.x + texture(t, hi) * s1.x) * s1.y; }' +
       'float pane(vec2 r, vec2 mid, vec2 half2, float s) { vec2 d = smoothstep(half2 + s, half2 - s, abs(r - mid)); return d.x * d.y; }' +
@@ -109,21 +119,21 @@
       'float room(vec3 r) { vec2 q = r.xy; float w = pane(q, vec2(-.42, -.56), vec2(.2, .24), .09); w *= 1. - .55 * (1. - smoothstep(.0, .05, abs(q.x + .42))); return w + .16 * pane(q, vec2(.62, .5), vec2(.16, .42), .16) + .04 * smoothstep(.55, 1., length(q)); }' +
       'vec3 screen(vec3 c) { c = clamp(c, 0., 1.); return mix(12.92 * c, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c)); }' +
       'void main() {' +
-      '  vec2 soft = texture(blur, at).rg; if (soft.g + soft.r < .003) { o = vec4(0.); return; }' + // bare board
+      '  vec2 soft = vec2(texture(blur, at).r, texture(wide, at).r); if (soft.g + soft.r < .003) { o = vec4(0.); return; }' + // bare board
       '  vec4 f = smooth4(form, at), t = texture(color, at); vec3 paint = t.rgb / max(t.a, .001);' +
       '  float cover = clamp((f.a - .3) / max(fwidth(f.a) * 1.2, .01) + .5, 0., 1.);' +
       '  vec3 sun = normalize(vec3(-.5, -.66, .95)), n = normalize(vec3(-f.xy * .8, 1.));' +
       // Walk toward the light: anything taller on the way throws a soft shadow.
       '  float base = cover * f.z, dark = 0.; vec2 step1 = sun.xy / size;' +
-      '  for (int i = 1; i <= 9; i++) { float l = float(i) * 1.15; vec4 s = texture(form, at + step1 * l); float h = s.z * smoothstep(.15, .45, s.a); dark = max(dark, (h - base - l * sun.z) / (1.6 + l * .35)); }' +
+      '  for (int i = 1; i <= 14; i++) { float l = float(i) * .75; vec4 s = texture(form, at + step1 * l); float h = s.z * smoothstep(.15, .45, s.a); dark = max(dark, (h - base - l * sun.z) / (1.6 + l * .35)); }' +
       '  dark = clamp(dark, 0., 1.);' +
-      '  float lit = dot(n, sun) / sun.z, hollow = clamp((soft.g * 3.2 + soft.r * 5.5 - f.z) * .1, 0., .35);' +
+      '  float lit = dot(n, sun) / sun.z, hollow = clamp((soft.g * 7. + soft.r * 5.5 - f.z) * .1, 0., .35);' +
       '  float bright = (lit > 1. ? 1. + (lit - 1.) * .55 : mix(1., max(lit, 0.), .62)) * (1. - .42 * dark) * (1. - hollow);' +
       '  vec3 c = paint * bright; c = mix(c, paint * sqrt(max(paint, 0.)) * bright, clamp(1. - bright, 0., .6));' + // light that bounces around in the paint comes out richer
       '  vec3 r = reflect(vec3(0., 0., -1.), n); float edge = pow(1. - n.z, 3.);' +
       '  c += room(r) * (.62 + .5 * edge) * (1. - .7 * dark);' +
       '  float touch1 = smoothstep(.0, .55, soft.r) * .13 + soft.g * .08, shade = clamp(touch1 + dark * .16, 0., .3);' +
-      '  vec3 spill = screen(paint * .35) * step(.01, t.a);' +
+      '  vec3 spill = screen(paint * .35) * smoothstep(.0, .6, t.a);' +
       '  o = vec4(mix(spill * shade * .5, screen(c), cover), mix(shade, 1., cover)); }',
   }
 
@@ -151,14 +161,14 @@
     this.gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' })
     if (!this.gl) throw new Error('No WebGL2')
     this.dots = dots || 7e5
-    this.path = []; this.landing = []; this.known = new Float32Array(COARSE * COARSE * N); this.mass = 0
+    this.path = []; this.landing = []; this.known = new Float32Array(COARSE * COARSE * N)
     this.setUp()
     this.resize(w, h)
     canvas.addEventListener('webglcontextlost', function (e) { e.preventDefault(); self.lost = true })
     // A sleeping wall screen can lose its graphics. Lay the paint out again when they're back.
     canvas.addEventListener('webglcontextrestored', function () {
       var had = self.amounts.slice(), even = self.wasEven
-      self.paint = self.other = self.tinted = self.form = self.blur = self.blur2 = null // gone with the old graphics
+      self.paint = self.other = self.pool = self.pool2 = self.tinted = self.form = self.blur = self.blur2 = self.wide = null // gone with the old graphics
       self.landing = []; self.path = []; self.drift = null
       self.lost = false; self.setUp(); self.resize(self.w, self.h)
       self.amounts.set(had)
@@ -176,7 +186,7 @@
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
     gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0)
-    this.small = this.target(COARSE, COARSE, 3)
+    this.small = this.target(COARSE, COARSE, 3); this.sums = this.target(16, 16, 1); this.sum = this.target(1, 1, 1)
     this.saved = []; this.savedAt = 0; this.reading = null; this.ink = null
     var m = C.model, soak = new Float32Array(144)
     soak.set(m.soak)
@@ -225,13 +235,14 @@
     var old = this.paint, self = this
     this.w = w; this.h = h; this.dots = dots || this.dots
     var k = Math.sqrt(this.dots / (w * h)), gw = Math.round(w * k), gh = Math.round(h * k)
-    ;[this.other, this.tinted, this.form, this.blur, this.blur2].forEach(function (t) { self.free(t) })
+    ;[this.other, this.pool, this.pool2, this.tinted, this.form, this.blur, this.blur2, this.wide].forEach(function (t) { self.free(t) })
     var paint = this.target(gw, gh, 3)
     if (old && this.total()) this.run('copy', paint, { a: old.tex[0], b: old.tex[1], c: old.tex[2] })
     this.free(old)
     this.paint = paint; this.other = this.target(gw, gh, 3)
+    this.pool = this.target(Math.round(w), Math.round(h), 3); this.pool2 = this.target(Math.round(w), Math.round(h), 3)
     this.tinted = this.target(gw, gh, 2); this.form = this.target(gw, gh, 1)
-    this.blur = this.target(Math.round(gw / 2), Math.round(gh / 2), 1); this.blur2 = this.target(Math.round(gw / 2), Math.round(gh / 2), 1)
+    this.wide = this.target(Math.round(gw / 2), Math.round(gh / 2), 1); this.blur = this.target(Math.round(gw / 2), Math.round(gh / 2), 1); this.blur2 = this.target(Math.round(gw / 2), Math.round(gh / 2), 1)
     this.fresh = true; this.awake = 0
   }
   W.swap = function (name) { var a = name, b = name === 'paint' ? 'other' : name + '2', t = this[a]; this[a] = this[b]; this[b] = t }
@@ -241,7 +252,7 @@
   W.kinds = function () { var n = 0; for (var i = 0; i < N; i++) if (this.amounts[i] > 0) n++; return n }
   W.clear = function () {
     var gl = this.gl
-    this.amounts.fill(0); this.landing = []; this.path = []; this.drift = null; this.known.fill(0); this.mass = 0; this.wasEven = false; this.reading = null
+    this.amounts.fill(0); this.landing = []; this.path = []; this.drift = null; this.known.fill(0); this.wasEven = false; this.reading = null
     ;[this.paint, this.other, this.tinted].forEach(function (t) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.clear(gl.COLOR_BUFFER_BIT) })
     this.fresh = true; this.awake = 0
   }
@@ -287,7 +298,7 @@
     var total = this.total(), p = this.paint
     if (!total) return
     this.run('settle', this.other, { a: p.tex[0], b: p.tex[1], c: p.tex[2], share: share, all: new Float32Array(Array.prototype.map.call(this.amounts, function (a) { return a / total })) })
-    this.swap('paint'); this.fresh = true
+    this.swap('paint'); this.fresh = true; this.awake = Math.max(this.awake, 20)
     if (share === 1) this.wasEven = true
   }
 
@@ -307,8 +318,7 @@
       var d = this.drift
       this.drift = null
       if (d) { d = [d[2], d[3], d[2] + (d[2] - d[0]) * 0.6, d[3] + (d[3] - d[1]) * 0.6]; if (Math.hypot(d[2] - d[0], d[3] - d[1]) > 0.1) this.drift = d }
-      if (!this.drift && !this.landing.length) { this.awake = 0; return false }
-      this.step(this.drift)
+      if (this.drift || this.landing.length) this.step(this.drift)
     }
     else {
       var each = far / n, from = path[0].slice(0, 2), walked = 0, done = 0
@@ -324,8 +334,19 @@
       this.drift = [from[0], from[1], s[2], s[3]]
       this.step(this.drift)
     }
+    if (this.total()) this.pull(far > 0.01)
     this.awake--
     return true
+  }
+  /** Draw the paint together a little. */
+  W.pull = function (moving) {
+    var p = this.paint, l = this.pool, k = this.pool2
+    this.run('shrink', l, { a: p.tex[0], b: p.tex[1], c: p.tex[2], dot1: [1 / l.w, 1 / l.h] })
+    this.run('spread', k, { a: l.tex[0], b: l.tex[1], c: l.tex[2], way: [1 / this.w, 0] })
+    this.run('spread', l, { a: k.tex[0], b: k.tex[1], c: k.tex[2], way: [0, 1 / this.h] })
+    this.run('weigh', this.sums, { a: l.tex[0], b: l.tex[1], c: l.tex[2] }); this.run('add', this.sum, { a: this.sums.tex[0] })
+    this.run('gather', this.other, { a: p.tex[0], b: p.tex[1], c: p.tex[2], a2: l.tex[0], b2: l.tex[1], c2: l.tex[2], dots: [p.w, p.h], sum: this.sum.tex[0], want: this.total() * AREA / this.w / this.h, rate: Wet.PULL, sand: moving ? 0.15 : 0.02 })
+    this.swap('paint'); this.fresh = true
   }
   W.step = function (blade) {
     var p = this.paint, drops = new Float32Array(16), pots = new Float32Array(36)
@@ -333,10 +354,7 @@
       var was = d.t ? d.big * ease(d.t / LAND) : 0, now = d.big * ease(++d.t / LAND)
       drops.set([d.x, d.y, now, was], i * 4); pots.set(d.pot, i * 9)
     })
-    // If the paint has spread or shrunk overall, nudge it back.
-    var known = this.mass && !this.stale, off = known ? this.mass / (this.total() * AREA) - 1 : 0
-    var keep = Math.max(0.2, Math.min(0.6, 0.36 + off * 0.8)), grow = Math.max(-0.01, Math.min(0.02, -off * 0.1))
-    this.run('carry', this.other, { a: p.tex[0], b: p.tex[1], c: p.tex[2], dots: [p.w, p.h], blade: blade || [0, 0, 0, 0], down: blade ? 1 : 0, hold: Wet.HOLD, blend: Wet.BLEND, drops: drops, pots: pots, keep: keep, grow: grow })
+    this.run('carry', this.other, { a: p.tex[0], b: p.tex[1], c: p.tex[2], dots: [p.w, p.h], blade: blade || [0, 0, 0, 0], down: blade ? 1 : 0, hold: Wet.HOLD, blend: Wet.BLEND, drops: drops, pots: pots })
     this.swap('paint')
     this.landing = this.landing.filter(function (d) { return d.t < LAND })
     this.fresh = true
@@ -358,16 +376,16 @@
     self.reading = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush()
   }
   W.collect = function (now) {
-    var gl = this.gl, raw = new Float32Array(COARSE * COARSE * 4), known = this.known, sum = 0
+    var gl = this.gl, raw = new Float32Array(COARSE * COARSE * 4), known = this.known
     if (!this.reading) return
     if (!now) { var s = gl.clientWaitSync(this.reading, 0, 0); if (s !== gl.ALREADY_SIGNALED && s !== gl.CONDITION_SATISFIED) return }
     gl.deleteSync(this.reading); this.reading = null
     this.ink.forEach(function (b, t) {
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, b); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, raw)
-      for (var i = 0; i < COARSE * COARSE; i++) for (var k = 0; k < 4 && t * 4 + k < N; k++) sum += known[i * N + t * 4 + k] = raw[i * 4 + k]
+      for (var i = 0; i < COARSE * COARSE; i++) for (var k = 0; k < 4 && t * 4 + k < N; k++) known[i * N + t * 4 + k] = raw[i * 4 + k]
     })
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
-    this.mass = sum * this.w * this.h / COARSE / COARSE; this.stale = false
+    this.stale = false
   }
   /** 0: nothing mixed yet. 1: the same all the way through. As of a moment ago. */
   W.evenness = function () {
@@ -401,17 +419,21 @@
     if (!this.fresh) return
     this.fresh = false
     this.color()
-    this.run('soft', this.blur2, { body: b.tex[1], way: [1 / this.w, 0], first: 1 })
-    this.run('soft', this.blur, { body: this.blur2.tex[0], way: [0, 1 / this.h], first: 0 })
+    var self = this
+    ;[[b.tex[1], this.blur, 4.2, 1], [this.blur.tex[0], this.wide, 15, 0]].forEach(function (s) {
+      self.run('soft', self.blur2, { body: s[0], way: [s[2] / self.w, 0], first: s[3] })
+      self.run('soft', s[1], { body: self.blur2.tex[0], way: [0, s[2] / self.h], first: 0 })
+    })
     var dots = [this.paint.w, this.paint.h]
-    this.run('shape', this.form, { body: b.tex[1], blur: this.blur.tex[0], dots: dots })
-    this.run('look', null, { color: b.tex[0], form: this.form.tex[0], blur: this.blur.tex[0], dots: dots })
+    this.run('shape', this.form, { body: b.tex[1], blur: this.blur.tex[0], wide: this.wide.tex[0], dots: dots })
+    this.run('look', null, { color: b.tex[0], form: this.form.tex[0], blur: this.blur.tex[0], wide: this.wide.tex[0], dots: dots })
   }
 
   /** Real wet paint if this computer can, or null. */
   Wet.make = function (canvas, w, h, dots) {
     try { return new Wet(canvas, w, h, dots) } catch (e) { if (root.console) console.warn('Simple paint:', e.message); return null }
   }
-  Wet.HOLD = 0.9; Wet.BLEND = 0.08 // how firmly the blade grips the paint, how fast worked paint blends
+  // How firmly the blade grips the paint, how fast worked paint blends, how fast it draws together.
+  Wet.HOLD = 0.9; Wet.BLEND = 0.08; Wet.PULL = 0.25
   root.Wet = Wet
 })(window)
