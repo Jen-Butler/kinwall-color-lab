@@ -13,8 +13,8 @@ test('paints mix like paint', () => {
   assert.ok(C.lab(mix({ red: 1, black: 1 }))[0] < C.lab(mix({ red: 1 }))[0])
   assert.deepEqual(mix({ red: 1, blue: 2 }), mix({ red: 2, blue: 4 }))
 })
-test('the right recipe always scores 100, and every level can be made from its own shelf', () => {
-  C.LEVELS.concat(C.DAILY).forEach((l, n) => {
+test('the right recipe always scores 100, and every color can be made from its own shelf', () => {
+  C.MODES.forEach((l, n) => {
     const rand = C.seeded('t' + n), recent = []
     for (let i = 0; i < 60; i++) {
       const t = C.makeTarget(l, rand, recent.slice(-2)); recent.push(t.rgb)
@@ -22,7 +22,7 @@ test('the right recipe always scores 100, and every level can be made from its o
       assert.ok(kinds >= l.kinds[0] && kinds <= l.kinds[1] && drops >= l.drops[0] && drops <= l.drops[1])
       t.amounts.forEach((a, p) => assert.ok(!a || l.paints.includes(p)))
       assert.equal(C.score(C.mix(t.amounts), t.rgb), 100)
-      C.PAINTS.forEach((p, k) => assert.ok(C.score(C.mix(C.only(k)), t.rgb) < 85, 'one plain paint is never enough'))
+      C.PAINTS.forEach((p, k) => assert.ok(C.score(C.mix(C.only(k)), t.rgb) < C.MATCH, 'one plain paint is never enough'))
     }
   })
 })
@@ -35,7 +35,7 @@ test('the difference between two colors matches published CIEDE2000 values', () 
 test('a mix that looks off is not a match', () => {
   assert.equal(C.score([120, 80, 60], [120, 80, 60]), 100)
   const hair = C.score([120, 80, 60], [120, 80, 61]); assert.ok(hair >= 97 && hair < 100, 'only the very same color is 100')
-  C.LEVELS.forEach((l, n) => {
+  C.MODES.forEach((l, n) => {
     const rand = C.seeded('miss' + n)
     for (let i = 0; i < 60; i++) {
       const t = C.makeTarget(l, rand)
@@ -59,13 +59,26 @@ test('the hint points the right way', () => {
   assert.match(C.difference(mix({ blue: 1 }), mix({ blue: 1, white: 3 })), /lighter/)
   assert.equal(C.difference([9, 9, 9], [9, 9, 9]), '')
 })
-test('levels go up after three good ones and down after three far off', () => {
-  let s = { level: 1 }
-  s = C.levelAfter(s, 90); s = C.levelAfter(s, 90); assert.equal(s.level, 1); s = C.levelAfter(s, 90); assert.equal(s.level, 2)
-  for (let i = 0; i < 3; i++) s = C.levelAfter(s, 20)
-  assert.equal(s.level, 1)
-  for (let i = 0; i < 3; i++) s = C.levelAfter(s, 20)
-  assert.equal(s.level, 1)
+test('no color is given away: two paints never match, and the whole shelf is there', () => {
+  C.MODES.filter(l => !l.warm).forEach((l, n) => {
+    assert.equal(l.paints.length, C.PAINTS.length)
+    const rand = C.seeded('easy' + n)
+    let recent = []
+    for (let i = 0; i < 25; i++) {
+      const t = C.makeTarget(l, rand, recent)
+      assert.ok(t.amounts.filter(Boolean).length >= 4 && t.amounts.reduce((x, y) => x + y) <= 10)
+      if (recent.length) assert.ok(C.score(t.rgb, recent[0]) < 70, 'not the same color again')
+      recent = [t.rgb].concat(recent).slice(0, 12)
+      for (let a = 0; a < C.PAINTS.length; a++) for (let b = a + 1; b < C.PAINTS.length; b++) for (let x = 1; x < 10; x++) for (let y = 1; x + y <= 10; y++) {
+        const two = C.PAINTS.map((p, k) => k === a ? x : k === b ? y : 0), pct = C.score(C.mix(two), t.rgb)
+        assert.ok(pct < C.MATCH, `${two} scores ${pct} on ${t.amounts}`)
+      }
+    }
+  })
+})
+test('names say what a color is: yellow and blue are green, not jade', () => {
+  assert.equal(C.nameOf(mix({ yellow: 1, blue: 1 })), 'Green')
+  assert.deepEqual(C.SHELF.slice().sort(), C.PAINTS.map((p, i) => i))
 })
 test('stirring never makes or loses paint, and mixes it', () => {
   const b = new Board()
@@ -101,8 +114,19 @@ test('flat, mixed paint is shown in exactly its own color', () => {
   const b = new Board(); b.drop(0, 0); b.drop(2, 1); b.gather()
   assert.equal(b.field(), true); assert.equal(b.field(), false)
   const o = (80 * 240 + 120) * 4
-  assert.deepEqual([...b.tint.slice(o, o + 4)], [...mix({ yellow: 1, blue: 1 }), 255])
-  assert.deepEqual([...b.bump.slice(o, o + 2)], [128, 128])
+  assert.deepEqual([...b.tint.slice(o, o + 4)].map(v => Math.round(v * 255)), [...mix({ yellow: 1, blue: 1 }), 255])
+  assert.ok(Math.abs(b.bump[o]) < 1e-3 && Math.abs(b.bump[o + 1]) < 1e-3)
+})
+test('smeared paint draws back together: thick, with clean edges, and none lost', () => {
+  const b = new Board(); b.drop(0, 0); b.drop(2, 1)
+  const before = mass(b), thickness = () => { const t = []; for (let i = 0; i < b.cells.length; i += Board.N) { let m = 0; for (let p = 0; p < Board.N; p++) m += b.cells[i + p]; if (m > 0.02) t.push(m) } return t }
+  const film = () => { const t = thickness(); return t.filter(m => m < 0.4).length / t.length }
+  let x = 180, y = 80
+  for (let i = 1; i < 160; i++) { const nx = 120 + Math.cos(i / 9) * 60, ny = 80 + Math.sin(i / 9) * 38; b.stir(x, y, nx, ny); x = nx; y = ny }
+  const smeared = film()
+  for (let i = 0; i < 60; i++) b.relax()
+  mass(b).forEach((v, i) => assert.ok(Math.abs(v - before[i]) < before[0] * 0.003))
+  assert.ok(film() < smeared * 0.6, `${smeared} to ${film()}`)
 })
 test('one paint alone is never a mix', () => {
   const b = new Board(); assert.equal(b.kinds(), 0); b.drop(0, 0); b.drop(0, 1); assert.equal(b.kinds(), 1); b.drop(2, 2); assert.equal(b.kinds(), 2)
