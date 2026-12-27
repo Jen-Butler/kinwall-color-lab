@@ -5,7 +5,7 @@
 // How much of each paint there is lives in amounts; the picture never changes the color a mix comes to.
 ;(function (root) {
   'use strict'
-  var C = root.Color, N = C.PAINTS.length, DROP = 19, KNIFE = 17, REACH = 38, NEAR = 7, COARSE = 48, UNDOS = 10, LAND = 26
+  var C = root.Color, N = C.PAINTS.length, DROP = 19, KNIFE = 17, REACH = 27, NEAR = 3.6, COARSE = 48, UNDOS = 10, LAND = 26
   var AREA = Math.PI * DROP * DROP * 1.05 // how much board one drop covers
 
   // ---------- Shaders ----------
@@ -20,8 +20,8 @@
   // to close up behind. Exactly as much flows into every spot as out of it, so none is lost or made.
   var BLADE = 'uniform vec4 blade; uniform float down, hold;\n' + // from here to there; is the knife on the board?
     'float grip(vec2 q, float r) { vec2 d = blade.zw - blade.xy; float t = clamp(dot(q - blade.xy, d) / max(dot(d, d), 1e-4), 0., 1.); return down * (1. - smoothstep(.3, 1., distance(q, blade.xy + d * t) / r)); }\n' +
-    'vec2 flow(vec2 q, vec2 mid, vec2 d) { vec2 r = q - mid; float l = length(r) / ' + REACH + '.; if (l >= 1.) return vec2(0.); float x = max(0., (l - .22) / .78), f = 1. - x * x * (3. - 2. * x), g = l > .22 ? -6. * x * (1. - x) / .78 : 0.;' +
-    ' return hold * (d * f + g / max(l, .01) / ' + REACH * REACH + '. * (d.x * r.y - d.y * r.x) * vec2(r.y, -r.x)); }\n'
+    'vec2 flow(vec2 q, vec2 mid, vec2 d) { vec2 r = q - mid; float l = length(r) / ' + REACH.toFixed(1) + '; if (l >= 1.) return vec2(0.); float x = max(0., (l - .22) / .78), f = 1. - x * x * (3. - 2. * x), g = l > .22 ? -6. * x * (1. - x) / .78 : 0.;' +
+    ' return hold * (d * f + g / max(l, .01) / ' + (REACH * REACH).toFixed(1) + ' * (d.x * r.y - d.y * r.x) * vec2(r.y, -r.x)); }\n'
   var DROPS = 'uniform vec4 drops[4];\n' // where, how far it has spread, how far it had a moment ago
 
   var SHADERS = {
@@ -39,7 +39,7 @@
       'void main() {' +
       '  vec2 q = at * size, p = q, dir = blade.zw - blade.xy; float far = length(dir), g = grip(q, ' + KNIFE + '.);' +
       '  float lane = 0.; if (far > .01) { dir /= far; lane = dot(q - blade.zw, vec2(-dir.y, dir.x)); }' +
-      '  float teeth = comb(lane * .34 + 40.) * .72 + comb(lane * .9 + 90.) * .28;' + // the blade drags some lanes harder than others
+      '  float teeth = comb(lane * .42 + 40.) * .65 + comb(lane * 1.05 + 90.) * .35;' + // the blade drags some lanes harder than others
       '  if (down > 0. && far > .001) {' + // trace back to where this spot's paint was
       '    vec2 d = blade.zw - blade.xy, h = q - .5 * flow(q, blade.zw, d); vec2 w = min(q, size - q);' +
       '    p -= flow(h, (blade.xy + blade.zw) * .5, d) * (1. + (teeth - .5) * .7 * g) * smoothstep(0., 9., min(w.x, w.y)); }' +
@@ -49,7 +49,7 @@
       '  if (dot(v, v) < 1e-6) { ivec2 j = ivec2(gl_FragCoord.xy); oa = texelFetch(a, j, 0); ob = texelFetch(b, j, 0); oc = texelFetch(c, j, 0); }' +
       '  else {' +
       '    vec2 from = at - v / size;' +
-      '    oa = crisp(a, from); ob = crisp(b, from); oc = vec4(crisp(c, from).r, texture(c, from).g, 0., 0.);' +
+      '    oa = crisp(a, from); ob = crisp(b, from); oc = vec4(crisp(c, from).rg, 0., 0.);' +
       '    float soft = g * min(1., far * .4) * blend;' + // worked paint blends a little
       '    if (soft > .001) { vec2 s = 1.4 / size; vec2 x = vec2(s.x, 0.), y = vec2(0., s.y);' +
       '      oa = mix(oa, (texture(a, from + x) + texture(a, from - x) + texture(a, from + y) + texture(a, from - y)) * .25, soft);' +
@@ -59,8 +59,9 @@
       '    if (m > 1.2) k = 1.2 / m;' +
       '    if (m < .004) k = 0.;' +
       '    oa *= k; ob *= k; oc.r *= k;' +
-      '    float ridge = (teeth - .5) * 2.1 + .55 * smoothstep(.62, .8, abs(lane) / ' + KNIFE + '.) * smoothstep(1., .85, abs(lane) / ' + KNIFE + '.);' +
-      '    oc.g = mix(oc.g * .995, ridge, g * min(1., far * .35) * .3);' +
+      // It ploughs a furrow: scraped low and combed in the middle, with the paint banked up along both sides.
+      '    float side = abs(lane) / ' + KNIFE + '., ridge = (teeth - .5) * 2.2 - .5 + 1.9 * smoothstep(.45, .72, side) * smoothstep(1., .8, side);' +
+      '    oc.g = mix(oc.g * .998, ridge, smoothstep(0., .5, g) * min(1., far * .35) * .6);' +
       '  }' +
       '  for (int i = 0; i < 4; i++) if (drops[i].z > 0.) {' +
       '    vec2 d = q - drops[i].xy; float an = atan(d.y, d.x), rim = drops[i].z * (1. + .03 * sin(an * 2. + drops[i].x) + .02 * sin(an * 5. + drops[i].y)), t = length(d) / rim;' +
@@ -72,12 +73,12 @@
       '}',
     // A softened copy of every paint, for gather: shrink it, then blur it across and down.
     shrink: HEAD + OUT3 + 'uniform vec2 dot1; void main() { oa = ob = oc = vec4(0.); for (int i = 0; i < 4; i++) { vec2 u = at + dot1 * (vec2(i & 1, i >> 1) - .5) * .5; oa += texture(a, u); ob += texture(b, u); oc += texture(c, u); } oa *= .25; ob *= .25; oc *= .25; }',
-    spread: HEAD + OUT3 + 'uniform vec2 way; void main() { oa = ob = oc = vec4(0.); float n = 0.; for (int i = -5; i <= 5; i++) { float x = float(i) / 5., w = exp(-x * x * 2.); vec2 u = at + way * x * ' + NEAR + '.; oa += w * texture(a, u); ob += w * texture(b, u); oc += w * texture(c, u); n += w; } oa /= n; ob /= n; oc /= n; }',
+    spread: HEAD + OUT3 + 'uniform vec2 way; void main() { oa = ob = oc = vec4(0.); float n = 0.; for (int i = -5; i <= 5; i++) { float x = float(i) / 5., w = exp(-x * x * 2.); vec2 u = at + way * x * ' + NEAR.toFixed(1) + '; oa += w * texture(a, u); ob += w * texture(b, u); oc += w * texture(c, u); n += w; } oa /= n; ob /= n; oc /= n; }',
     // How much paint there is in all: the average thickness, worked out in two goes (16 by 16, then one).
     weigh: HEAD + 'out vec4 o; uniform sampler2D a, b, c; void main() { float m = 0.; for (int y = 0; y < 6; y++) for (int x = 0; x < 8; x++) { vec2 u = at + (vec2(x, y) + .5 - vec2(4., 3.)) / vec2(8., 6.) / 16.; m += dot(texture(a, u), vec4(1.)) + dot(texture(b, u), vec4(1.)) + texture(c, u).r; } o = vec4(m / 48., 0., 0., 1.); }',
     add: HEAD + 'out vec4 o; uniform sampler2D a; void main() { float m = 0.; for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) m += texelFetch(a, ivec2(x, y), 0).r; o = vec4(m / 256., 0., 0., 1.); }',
-    // Thick paint pulls itself together: gaps and slits close, crumbs are drawn in and edges round off,
-    // so however it's stirred it stays one wet puddle. The streaks of color inside are left alone.
+    // Thick paint barely pulls itself together: slits close, crumbs are drawn in and ragged edges round
+    // off, but a stroke keeps its shape. Reach further (NEAR) or pull harder and it runs like water.
     gather: HEAD + OUT3 + 'uniform sampler2D a2, b2, c2, sum; uniform float want, rate, sand; uniform vec2 dots; void main() {' +
       'vec4 A = texture(a, at), B = texture(b, at), D = texture(c, at), A2 = texture(a2, at), B2 = texture(b2, at), D2 = texture(c2, at);' +
       'float m = dot(A, vec4(1.)) + dot(B, vec4(1.)) + D.r, soft = dot(A2, vec4(1.)) + dot(B2, vec4(1.)) + D2.r;' +
@@ -108,15 +109,15 @@
       'for (int i = -8; i <= 8; i++) { float x = float(i) / 8., w = exp(-x * x * 2.2), v = texture(body, at + way * x).r; s += w * (first > 0. ? smoothstep(.12, .5, v) : v); n += w; } o = vec4(s / n, 0., 0., 1.); }',
     // The shape of the surface: rounded at the edges, thicker where it's piled, with the knife's marks.
     shape: HEAD + 'out vec4 o; uniform sampler2D body, blur, wide; uniform vec2 dots;' +
-      'float high(vec2 u) { vec4 b = texture(body, u); vec2 s = vec2(texture(blur, u).r, texture(wide, u).r); float in1 = smoothstep(.6, 1., s.r); return 5.5 * sqrt(max(0., s.r * s.r * (3. - 2. * s.r))) + 7. * s.g + in1 * 1.7 * b.g; }' +
+      'float high(vec2 u) { vec4 b = texture(body, u); vec2 s = vec2(texture(blur, u).r, texture(wide, u).r); float in1 = smoothstep(.6, 1., s.r); return 5.5 * sqrt(max(0., s.r * s.r * (3. - 2. * s.r))) + 3.4 * s.g + in1 * 2.7 * b.g; }' +
       'void main() { vec2 e = 1. / dots; if (texture(blur, at).r < .002) { o = vec4(0.); return; } o = vec4((high(at + vec2(e.x, 0.)) - high(at - vec2(e.x, 0.))) * .5 * dots.x / size.x, (high(at + vec2(0., e.y)) - high(at - vec2(0., e.y))) * .5 * dots.y / size.y, high(at), texture(body, at).r); }',
     // The picture. Level paint shows in exactly its own color, so colors can be judged fairly.
     look: HEAD + 'out vec4 o; uniform sampler2D color, form, blur, wide; uniform vec2 dots;' +
       'vec4 smooth4(sampler2D t, vec2 uv) { vec2 q = uv * dots - .5, i = floor(q), f = q - i, g = 1. - f, a = g * g * g / 6., b = 2. / 3. - f * f * (2. - f) / 2., c = 2. / 3. - g * g * (2. - g) / 2., d = f * f * f / 6., s0 = a + b, s1 = c + d, lo = (i - .5 + b / s0) / dots, hi = (i + 1.5 + d / s1) / dots;' +
       '  return (texture(t, lo) * s0.x + texture(t, vec2(hi.x, lo.y)) * s1.x) * s0.y + (texture(t, vec2(lo.x, hi.y)) * s0.x + texture(t, hi) * s1.x) * s1.y; }' +
       'float pane(vec2 r, vec2 mid, vec2 half2, float s) { vec2 d = smoothstep(half2 + s, half2 - s, abs(r - mid)); return d.x * d.y; }' +
-      // The room reflected in the paint: a tall window up and to the left, a pale wall opposite.
-      'float room(vec3 r) { vec2 q = r.xy; float w = pane(q, vec2(-.42, -.56), vec2(.2, .24), .09); w *= 1. - .55 * (1. - smoothstep(.0, .05, abs(q.x + .42))); return w + .16 * pane(q, vec2(.62, .5), vec2(.16, .42), .16) + .04 * smoothstep(.55, 1., length(q)); }' +
+      // The room reflected in the paint: a wide soft window up and to the left, a pale wall opposite.
+      'float room(vec3 r) { vec2 q = r.xy; float w = pane(q, vec2(-.42, -.56), vec2(.24, .28), .3); return w + .16 * pane(q, vec2(.62, .5), vec2(.16, .42), .16) + .04 * smoothstep(.55, 1., length(q)); }' +
       'vec3 screen(vec3 c) { c = clamp(c, 0., 1.); return mix(12.92 * c, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c)); }' +
       'void main() {' +
       '  vec2 soft = vec2(texture(blur, at).r, texture(wide, at).r); if (soft.g + soft.r < .003) { o = vec4(0.); return; }' + // bare board
@@ -127,11 +128,11 @@
       '  float base = cover * f.z, dark = 0.; vec2 step1 = sun.xy / size;' +
       '  for (int i = 1; i <= 14; i++) { float l = float(i) * .75; vec4 s = texture(form, at + step1 * l); float h = s.z * smoothstep(.15, .45, s.a); dark = max(dark, (h - base - l * sun.z) / (1.6 + l * .35)); }' +
       '  dark = clamp(dark, 0., 1.);' +
-      '  float lit = dot(n, sun) / sun.z, hollow = clamp((soft.g * 7. + soft.r * 5.5 - f.z) * .1, 0., .35);' +
+      '  float lit = dot(n, sun) / sun.z, hollow = clamp((soft.g * 3.4 + soft.r * 5.5 - f.z) * .1, 0., .35);' +
       '  float bright = (lit > 1. ? 1. + (lit - 1.) * .55 : mix(1., max(lit, 0.), .62)) * (1. - .42 * dark) * (1. - hollow);' +
       '  vec3 c = paint * bright; c = mix(c, paint * sqrt(max(paint, 0.)) * bright, clamp(1. - bright, 0., .6));' + // light that bounces around in the paint comes out richer
       '  vec3 r = reflect(vec3(0., 0., -1.), n); float edge = pow(1. - n.z, 3.);' +
-      '  c += room(r) * (.62 + .5 * edge) * (1. - .7 * dark);' +
+      '  c += room(r) * (.3 + .5 * edge) * (1. - .7 * dark);' +
       '  float touch1 = smoothstep(.0, .55, soft.r) * .13 + soft.g * .08, shade = clamp(touch1 + dark * .16, 0., .3);' +
       '  vec3 spill = screen(paint * .35) * smoothstep(.0, .6, t.a);' +
       '  o = vec4(mix(spill * shade * .5, screen(c), cover), mix(shade, 1., cover)); }',
@@ -293,7 +294,7 @@
   W.lay = function (x, y, big, pot) { this.landing = [{ x: x, y: y, t: LAND - 1, big: big, pot: pot }]; this.step() }
   /** Skip to the end of any drops still landing. */
   W.finish = function () { while (this.landing.length && !this.lost) this.step() }
-  W.stir = function (x0, y0, x1, y1) { this.path.push([x0, y0, x1, y1]); this.awake = 40 }
+  W.stir = function (x0, y0, x1, y1) { this.path.push([x0, y0, x1, y1]); this.awake = 10 }
   W.settle = function (share) {
     var total = this.total(), p = this.paint
     if (!total) return
@@ -317,7 +318,7 @@
       // Thick paint creeps on a moment after the blade stops.
       var d = this.drift
       this.drift = null
-      if (d) { d = [d[2], d[3], d[2] + (d[2] - d[0]) * 0.6, d[3] + (d[3] - d[1]) * 0.6]; if (Math.hypot(d[2] - d[0], d[3] - d[1]) > 0.1) this.drift = d }
+      if (d) { d = [d[2], d[3], d[2] + (d[2] - d[0]) * 0.25, d[3] + (d[3] - d[1]) * 0.25]; if (Math.hypot(d[2] - d[0], d[3] - d[1]) > 0.1) this.drift = d }
       if (this.drift || this.landing.length) this.step(this.drift)
     }
     else {
@@ -345,7 +346,7 @@
     this.run('spread', k, { a: l.tex[0], b: l.tex[1], c: l.tex[2], way: [1 / this.w, 0] })
     this.run('spread', l, { a: k.tex[0], b: k.tex[1], c: k.tex[2], way: [0, 1 / this.h] })
     this.run('weigh', this.sums, { a: l.tex[0], b: l.tex[1], c: l.tex[2] }); this.run('add', this.sum, { a: this.sums.tex[0] })
-    this.run('gather', this.other, { a: p.tex[0], b: p.tex[1], c: p.tex[2], a2: l.tex[0], b2: l.tex[1], c2: l.tex[2], dots: [p.w, p.h], sum: this.sum.tex[0], want: this.total() * AREA / this.w / this.h, rate: Wet.PULL, sand: moving ? 0.15 : 0.02 })
+    this.run('gather', this.other, { a: p.tex[0], b: p.tex[1], c: p.tex[2], a2: l.tex[0], b2: l.tex[1], c2: l.tex[2], dots: [p.w, p.h], sum: this.sum.tex[0], want: this.total() * AREA / this.w / this.h, rate: Wet.PULL, sand: moving ? 0.05 : 0 })
     this.swap('paint'); this.fresh = true
   }
   W.step = function (blade) {
@@ -434,6 +435,6 @@
     try { return new Wet(canvas, w, h, dots) } catch (e) { if (root.console) console.warn('Simple paint:', e.message); return null }
   }
   // How firmly the blade grips the paint, how fast worked paint blends, how fast it draws together.
-  Wet.HOLD = 0.9; Wet.BLEND = 0.08; Wet.PULL = 0.25
+  Wet.HOLD = 0.9; Wet.BLEND = 0.13; Wet.PULL = 0.16
   root.Wet = Wet
 })(window)
