@@ -180,8 +180,8 @@
     $('done').classList.toggle('ready', mixed && !busy)
     paintMeter()
   }
-  /** Stirred this well, it finishes blending by itself. Wet paint keeps finer streaks, so it gets there sooner. */
-  function ready() { return wet ? 0.67 : 0.9 }
+  /** Stirred this well, it finishes blending by itself. By then the last streaks are too faint to see them go. */
+  function ready() { return wet ? 0.92 : 0.9 }
   function paintMeter(e) {
     var total = board.total(), one = board.kinds() < 2, v = mixed ? 1 : !one ? Math.min(0.99, (e === undefined ? board.evenness() : e) / ready()) : 0
     $('meter').firstChild.style.width = v * 100 + '%'
@@ -243,16 +243,17 @@
   function checkMixed() {
     if (mixed || busy || board.kinds() < 2) return
     var e = board.evenness()
+    if (wet) wet.ripen(e)
     paintMeter(e)
     if (e >= ready()) blend(40)
   }
   /** The last streaks melt away over a few frames. */
-  function blend(n) {
+  function blend(n, swirl) {
     busy = true
     var mine = round
     ;(function next() {
       if (round !== mine) return
-      board.settle(n > 1 ? 0.1 : 1)
+      board.settle(n > 1 ? 0.1 : 1, swirl)
       if (--n > 0) return requestAnimationFrame(next)
       busy = false; mixed = true; changed()
     })()
@@ -269,7 +270,7 @@
       if (t > 0.5) board.settle(0.03)
       if (n % 8 === 0) paintMeter()
       if (++n < turns) return requestAnimationFrame(next)
-      last = null; parkKnife(); blend(24)
+      last = null; parkKnife(); blend(24, true)
     })()
   })
   var flowing = 0 // frames left for the paint to settle after it's been stirred

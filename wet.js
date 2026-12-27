@@ -27,7 +27,7 @@
   var SHADERS = {
     // Carry the paint along. Read through a sharp curve, so streaks stay streaks instead of blurring away.
     carry: HEAD + OUT3 + BLADE + DROPS + NOISE +
-      'uniform vec2 dots; uniform float blend, pots[36], spread;\n' +
+      'uniform vec2 dots; uniform float blend, pots[36], spread, turn, all[9];\n' +
       'vec4 crisp(sampler2D t, vec2 uv) {' +
       '  vec2 q = uv * dots - .5, i = floor(q), f = q - i, w0 = f * (-.5 + f * (1. - .5 * f)), w1 = 1. + f * f * (-2.5 + 1.5 * f), w2 = f * (.5 + f * (2. - 1.5 * f)), w3 = f * f * (-.5 + .5 * f), w12 = w1 + w2;' +
       '  vec2 p0 = (i - .5) / dots, p3 = (i + 2.5) / dots, p12 = (i + .5 + w2 / w12) / dots;' +
@@ -56,6 +56,8 @@
       '      ob = mix(ob, (texture(b, from + x) + texture(b, from - x) + texture(b, from + y) + texture(b, from - y)) * .25, soft);' +
       '      oc.r = mix(oc.r, (texture(c, from + x).r + texture(c, from - x).r + texture(c, from + y).r + texture(c, from - y).r) * .25, soft); }' +
       '    float m = dot(oa, vec4(1.)) + dot(ob, vec4(1.)) + oc.r, k = 1.;' +
+      '    if (turn > 0.) { float part = turn * (.15 + .85 * g) * min(1., far * .4);' + // well-stirred paint turns toward the finished color, stroke by stroke
+      '      oa = mix(oa, m * vec4(all[0], all[1], all[2], all[3]), part); ob = mix(ob, m * vec4(all[4], all[5], all[6], all[7]), part); oc.r = mix(oc.r, m * all[8], part); }' +
       '    if (m > 1.2) k = 1.2 / m;' +
       '    if (m < .004) k = 0.;' +
       '    oa *= k; ob *= k; oc.r *= k;' +
@@ -89,10 +91,10 @@
       'float own = smoothstep(.1, .45, m), x = own / max(m, .01), y = (1. - own) / soft; oa = (A * x + A2 * y) * now; ob = (B * x + B2 * y) * now; oc = vec4((D.r * x + D2.r * y) * now, D.g * mix(.8, 1., own), 0., 0.); }',
     copy: HEAD + OUT3 + 'void main() { oa = texture(a, at); ob = texture(b, at); oc = texture(c, at); }',
     // Every square drifts toward the finished mix.
-    settle: HEAD + OUT3 + 'uniform float share, all[9]; void main() { oa = texture(a, at); ob = texture(b, at); oc = texture(c, at); float m = dot(oa, vec4(1.)) + dot(ob, vec4(1.)) + oc.r;' +
+    settle: HEAD + OUT3 + 'uniform float share, swirl, all[9]; void main() { oa = texture(a, at); ob = texture(b, at); oc = texture(c, at); float m = dot(oa, vec4(1.)) + dot(ob, vec4(1.)) + oc.r;' +
       'oa = mix(oa, m * vec4(all[0], all[1], all[2], all[3]), share); ob = mix(ob, m * vec4(all[4], all[5], all[6], all[7]), share); oc.r = mix(oc.r, m * all[8], share);' +
-      // The last strokes leave one wide swirl, so the finished color shines.
-      'vec2 d = (at - .5) * size; float l = length(d); oc.g = mix(oc.g, 1.35 * cos(l * .42 - atan(d.y, d.x)) * smoothstep(1., 7., l) + 1.1 * exp(-l * l * .07), step(.09, share) * .1); }',
+      // Stirring it for you ends in one wide swirl. Your own knife marks stay as you left them.
+      'vec2 d = (at - .5) * size; float l = length(d); oc.g = mix(oc.g, 1.35 * cos(l * .42 - atan(d.y, d.x)) * smoothstep(1., 7., l) + 1.1 * exp(-l * l * .07), swirl); }',
     // A small copy to read back: which paints are where, and is it mixed yet?
     coarse: HEAD + OUT3 + 'void main() { oa = ob = oc = vec4(0.); for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) { vec2 u = at + (vec2(x, y) - 3.5) / 8. / ' + COARSE + '.; oa += texture(a, u); ob += texture(b, u); oc += texture(c, u); } oa /= 64.; ob /= 64.; oc /= 64.; }',
     // What color each square is (the same sums as mixInto in color.js), as light, not screen numbers.
@@ -162,7 +164,7 @@
     this.gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' })
     if (!this.gl) throw new Error('No WebGL2')
     this.dots = dots || 7e5
-    this.path = []; this.landing = []; this.known = new Float32Array(COARSE * COARSE * N)
+    this.turn = 0; this.path = []; this.landing = []; this.known = new Float32Array(COARSE * COARSE * N)
     this.setUp()
     this.resize(w, h)
     canvas.addEventListener('webglcontextlost', function (e) { e.preventDefault(); self.lost = true })
@@ -253,7 +255,7 @@
   W.kinds = function () { var n = 0; for (var i = 0; i < N; i++) if (this.amounts[i] > 0) n++; return n }
   W.clear = function () {
     var gl = this.gl
-    this.amounts.fill(0); this.landing = []; this.path = []; this.drift = null; this.known.fill(0); this.wasEven = false; this.reading = null
+    this.amounts.fill(0); this.turn = 0; this.landing = []; this.path = []; this.drift = null; this.known.fill(0); this.wasEven = false; this.reading = null
     ;[this.paint, this.other, this.tinted].forEach(function (t) { gl.bindFramebuffer(gl.FRAMEBUFFER, t.fb); gl.clear(gl.COLOR_BUFFER_BIT) })
     this.fresh = true; this.awake = 0
   }
@@ -267,7 +269,7 @@
   W.restore = function (snap) {
     var s = this.saved[snap.at]
     this.landing = snap.landing; this.path = []; this.reading = null
-    this.amounts.set(snap.amounts); this.wasEven = snap.even
+    this.amounts.set(snap.amounts); this.turn = 0; this.wasEven = snap.even
     if (s) this.run('copy', this.paint, { a: s.tex[0], b: s.tex[1], c: s.tex[2] })
     else if (this.total()) this.gather() // the graphics were lost in between
     this.drift = null; this.known.fill(0); this.stale = true; this.fresh = true; this.awake = 40
@@ -280,7 +282,7 @@
   W.dropAt = function (paint, x, y) {
     if (this.landing.length > 3) { this.landing[0].t = LAND - 1; this.step() } // tapping fast: the first one hurries up
     this.landing.push({ x: x, y: y, t: 0, big: DROP, pot: C.only(paint) })
-    this.amounts[paint]++; this.stale = true; this.wasEven = false; this.awake = 40
+    this.amounts[paint]++; this.turn = 0; this.stale = true; this.wasEven = false; this.awake = 40
   }
   W.half = function () { for (var i = 0; i < N; i++) this.amounts[i] /= 2; this.gather() }
   /** All of it in one round puddle, fully mixed. */
@@ -295,10 +297,14 @@
   /** Skip to the end of any drops still landing. */
   W.finish = function () { while (this.landing.length && !this.lost) this.step() }
   W.stir = function (x0, y0, x1, y1) { this.path.push([x0, y0, x1, y1]); this.awake = 10 }
-  W.settle = function (share) {
+  /** Each paint's part of the whole. */
+  W.shares = function () { var total = this.total() || 1; return new Float32Array(Array.prototype.map.call(this.amounts, function (a) { return a / total })) }
+  /** The better it's mixed (0 to 1), the more each stroke turns the paint toward its finished color. */
+  W.ripen = function (even) { var t = Math.max(0, Math.min(1, (even - 0.2) / 0.4)); this.turn = Wet.TURN * t * t * (3 - 2 * t) }
+  W.settle = function (share, swirl) {
     var total = this.total(), p = this.paint
     if (!total) return
-    this.run('settle', this.other, { a: p.tex[0], b: p.tex[1], c: p.tex[2], share: share, all: new Float32Array(Array.prototype.map.call(this.amounts, function (a) { return a / total })) })
+    this.run('settle', this.other, { a: p.tex[0], b: p.tex[1], c: p.tex[2], share: share, swirl: swirl ? 0.1 : 0, all: this.shares() })
     this.swap('paint'); this.fresh = true; this.awake = Math.max(this.awake, 20)
     if (share === 1) this.wasEven = true
   }
@@ -355,7 +361,7 @@
       var was = d.t ? d.big * ease(d.t / LAND) : 0, now = d.big * ease(++d.t / LAND)
       drops.set([d.x, d.y, now, was], i * 4); pots.set(d.pot, i * 9)
     })
-    this.run('carry', this.other, { a: p.tex[0], b: p.tex[1], c: p.tex[2], dots: [p.w, p.h], blade: blade || [0, 0, 0, 0], down: blade ? 1 : 0, hold: Wet.HOLD, blend: Wet.BLEND, spread: Wet.SPREAD, drops: drops, pots: pots })
+    this.run('carry', this.other, { a: p.tex[0], b: p.tex[1], c: p.tex[2], dots: [p.w, p.h], blade: blade || [0, 0, 0, 0], down: blade ? 1 : 0, hold: Wet.HOLD, blend: Wet.BLEND, spread: Wet.SPREAD, turn: blade ? this.turn : 0, all: this.shares(), drops: drops, pots: pots })
     this.swap('paint')
     this.landing = this.landing.filter(function (d) { return d.t < LAND })
     this.fresh = true
@@ -435,6 +441,6 @@
     try { return new Wet(canvas, w, h, dots) } catch (e) { if (root.console) console.warn('Simple paint:', e.message); return null }
   }
   // How firmly the blade grips the paint, how fast worked paint blends, how fast it draws together.
-  Wet.HOLD = 0.9; Wet.BLEND = 0.3; Wet.SPREAD = 2; Wet.PULL = 0.2
+  Wet.HOLD = 0.9; Wet.BLEND = 0.3; Wet.SPREAD = 2; Wet.TURN = 0.15; Wet.PULL = 0.2
   root.Wet = Wet
 })(window)
