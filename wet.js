@@ -5,7 +5,7 @@
 // How much of each paint there is lives in amounts; the picture never changes the color a mix comes to.
 ;(function (root) {
   'use strict'
-  var C = root.Color, N = C.PAINTS.length, DROP = 19, KNIFE = 17, REACH = 27, NEAR = 3.6, COARSE = 48, UNDOS = 10, LAND = 26
+  var C = root.Color, N = C.PAINTS.length, DROP = 19, KNIFE = 18, REACH = 33, NEAR = 4.6, COARSE = 48, UNDOS = 10, LAND = 26
   var AREA = Math.PI * DROP * DROP * 1.05 // how much board one drop covers
 
   // ---------- Shaders ----------
@@ -27,7 +27,7 @@
   var SHADERS = {
     // Carry the paint along. Read through a sharp curve, so streaks stay streaks instead of blurring away.
     carry: HEAD + OUT3 + BLADE + DROPS + NOISE +
-      'uniform vec2 dots; uniform float blend, pots[36];\n' +
+      'uniform vec2 dots; uniform float blend, pots[36], spread;\n' +
       'vec4 crisp(sampler2D t, vec2 uv) {' +
       '  vec2 q = uv * dots - .5, i = floor(q), f = q - i, w0 = f * (-.5 + f * (1. - .5 * f)), w1 = 1. + f * f * (-2.5 + 1.5 * f), w2 = f * (.5 + f * (2. - 1.5 * f)), w3 = f * f * (-.5 + .5 * f), w12 = w1 + w2;' +
       '  vec2 p0 = (i - .5) / dots, p3 = (i + 2.5) / dots, p12 = (i + .5 + w2 / w12) / dots;' +
@@ -51,7 +51,7 @@
       '    vec2 from = at - v / size;' +
       '    oa = crisp(a, from); ob = crisp(b, from); oc = vec4(crisp(c, from).rg, 0., 0.);' +
       '    float soft = g * min(1., far * .4) * blend;' + // worked paint blends a little
-      '    if (soft > .001) { vec2 s = 1.4 / size; vec2 x = vec2(s.x, 0.), y = vec2(0., s.y);' +
+      '    if (soft > .001) { vec2 s = spread / size; vec2 x = vec2(s.x, 0.), y = vec2(0., s.y);' +
       '      oa = mix(oa, (texture(a, from + x) + texture(a, from - x) + texture(a, from + y) + texture(a, from - y)) * .25, soft);' +
       '      ob = mix(ob, (texture(b, from + x) + texture(b, from - x) + texture(b, from + y) + texture(b, from - y)) * .25, soft);' +
       '      oc.r = mix(oc.r, (texture(c, from + x).r + texture(c, from - x).r + texture(c, from + y).r + texture(c, from - y).r) * .25, soft); }' +
@@ -355,7 +355,7 @@
       var was = d.t ? d.big * ease(d.t / LAND) : 0, now = d.big * ease(++d.t / LAND)
       drops.set([d.x, d.y, now, was], i * 4); pots.set(d.pot, i * 9)
     })
-    this.run('carry', this.other, { a: p.tex[0], b: p.tex[1], c: p.tex[2], dots: [p.w, p.h], blade: blade || [0, 0, 0, 0], down: blade ? 1 : 0, hold: Wet.HOLD, blend: Wet.BLEND, drops: drops, pots: pots })
+    this.run('carry', this.other, { a: p.tex[0], b: p.tex[1], c: p.tex[2], dots: [p.w, p.h], blade: blade || [0, 0, 0, 0], down: blade ? 1 : 0, hold: Wet.HOLD, blend: Wet.BLEND, spread: Wet.SPREAD, drops: drops, pots: pots })
     this.swap('paint')
     this.landing = this.landing.filter(function (d) { return d.t < LAND })
     this.fresh = true
@@ -435,6 +435,6 @@
     try { return new Wet(canvas, w, h, dots) } catch (e) { if (root.console) console.warn('Simple paint:', e.message); return null }
   }
   // How firmly the blade grips the paint, how fast worked paint blends, how fast it draws together.
-  Wet.HOLD = 0.9; Wet.BLEND = 0.13; Wet.PULL = 0.16
+  Wet.HOLD = 0.9; Wet.BLEND = 0.3; Wet.SPREAD = 2; Wet.PULL = 0.2
   root.Wet = Wet
 })(window)

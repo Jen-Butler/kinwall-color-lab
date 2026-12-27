@@ -181,7 +181,7 @@
     paintMeter()
   }
   /** Stirred this well, it finishes blending by itself. Wet paint keeps finer streaks, so it gets there sooner. */
-  function ready() { return wet ? 0.74 : 0.9 }
+  function ready() { return wet ? 0.67 : 0.9 }
   function paintMeter(e) {
     var total = board.total(), one = board.kinds() < 2, v = mixed ? 1 : !one ? Math.min(0.99, (e === undefined ? board.evenness() : e) / ready()) : 0
     $('meter').firstChild.style.width = v * 100 + '%'
